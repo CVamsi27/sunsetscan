@@ -22,5 +22,5 @@ From the verified checkout run `npm pack --dry-run` and `npm pack --pack-destina
 ## Required before going live
 
 - [ ] Configure the project remote and verify both hosted CI jobs for the exact release revision.
-- [ ] Review the dated registry against provider notices and run against a representative consumer checkout. Compare the new baseline and validate SARIF ingestion in the target CI.
+- [ ] Review the dated registry against provider notices and run against a representative consumer checkout. Compare the new baseline and validate SARIF ingestion in the target CI (see [examples/github-actions-sarif.yml](examples/github-actions-sarif.yml)).
 - [ ] Approve the npm release, publish from the verified tarball and confirm a fresh install from the registry.

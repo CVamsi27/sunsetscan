@@ -70,3 +70,5 @@ JSON includes baseline counts for added, escalated, unchanged and resolved findi
 ## Package
 
 `npm pack` compiles ESM and type declarations. After installing the tarball locally, use `sunset-scan` or import `scanDirectory`, `createBaseline` and `compareBaseline` from `sunsetscan`.
+
+See [examples/github-actions-sarif.yml](examples/github-actions-sarif.yml) for a drop-in GitHub Actions SARIF workflow with Code Scanning upload.

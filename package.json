@@ -3,6 +3,23 @@
   "version": "0.1.0",
   "license": "MIT",
   "description": "AST scanner and CI baseline for JavaScript and TypeScript API sunsets and model retirements.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/CVamsi27/sunsetscan.git"
+  },
+  "homepage": "https://github.com/CVamsi27/sunsetscan#readme",
+  "bugs": {
+    "url": "https://github.com/CVamsi27/sunsetscan/issues"
+  },
+  "keywords": [
+    "ast",
+    "typescript",
+    "api-deprecation",
+    "sunset",
+    "ci",
+    "sarif",
+    "sunsetscan"
+  ],
   "type": "module",
   "bin": {
     "sunset-scan": "./dist/lib/cli.js"
