@@ -1,0 +1,98 @@
+import type { FailThreshold, ScanFinding, ScanReport } from "./types.ts";
+
+export function formatTextReport(report: ScanReport): string {
+  const lines: string[] = [
+    `SunsetScan report for ${report.rootDir} (as of ${report.asOfDate})`,
+    `Scanned ${report.filesScanned} file(s) with ${report.rulesApplied} rule(s) -> ${report.findings.length} finding(s)`,
+  ];
+
+  if (report.findings.length === 0) {
+    lines.push("No deprecated API versions, retired models, or legacy SDK calls detected.");
+    return lines.join("\n");
+  }
+
+  lines.push("");
+  for (const f of report.findings) {
+    const timing =
+      f.daysUntilSunset <= 0
+        ? `EXPIRED ${Math.abs(f.daysUntilSunset)}d ago`
+        : `${f.daysUntilSunset}d left (sunset ${f.sunsetDate})`;
+    lines.push(
+      `[${f.urgency.toUpperCase()}] ${f.filePath}:${f.line}:${f.column} (${f.ruleId} · ${timing})`,
+    );
+    lines.push(`  Matched: ${f.matchedText}`);
+    lines.push(`  Why: ${f.message}`);
+    lines.push(`  Fix: ${f.replacement}`);
+  }
+
+  return lines.join("\n");
+}
+
+export function formatJsonReport(report: ScanReport): string {
+  return JSON.stringify(report, null, 2);
+}
+
+function mapUrgencyToSarifLevel(urgency: ScanFinding["urgency"]): "error" | "warning" | "note" {
+  if (urgency === "expired" || urgency === "critical") {
+    return "error";
+  }
+  if (urgency === "soon") {
+    return "warning";
+  }
+  return "note";
+}
+
+export function formatSarifReport(report: ScanReport): string {
+  const sarif = {
+    $schema: "https://json.schemastore.org/sarif-2.1.0.json",
+    version: "2.1.0",
+    runs: [
+      {
+        tool: {
+          driver: {
+            name: "SunsetScan",
+            version: "0.1.0",
+            informationUri: "https://github.com/CVamsi27/sunsetscan",
+          },
+        },
+        results: report.findings.map((f) => ({
+          ruleId: f.ruleId,
+          level: mapUrgencyToSarifLevel(f.urgency),
+          message: {
+            text: `${f.message} Matched '${f.matchedText}' (sunset ${f.sunsetDate}). ${f.replacement}`,
+          },
+          locations: [
+            {
+              physicalLocation: {
+                artifactLocation: { uri: f.filePath },
+                region: { startLine: f.line, startColumn: f.column },
+              },
+            },
+          ],
+        })),
+      },
+    ],
+  };
+  return JSON.stringify(sarif, null, 2);
+}
+
+export function exceedsFailThreshold(
+  findings: readonly ScanFinding[],
+  threshold: FailThreshold,
+): boolean {
+  if (threshold === "none") {
+    return false;
+  }
+  if (threshold === "any") {
+    return findings.length > 0;
+  }
+  if (threshold === "expired") {
+    return findings.some((f) => f.urgency === "expired");
+  }
+  if (threshold === "critical") {
+    return findings.some((f) => f.urgency === "expired" || f.urgency === "critical");
+  }
+  return findings.some(
+    (f) => f.urgency === "expired" || f.urgency === "critical" || f.urgency === "soon",
+  );
+}

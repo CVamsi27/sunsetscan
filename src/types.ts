@@ -1,0 +1,62 @@
+export type RuleMatchKind =
+  | "api_version"
+  | "model_id"
+  | "string_pattern"
+  | "sdk_method_arg";
+
+export type UrgencyLevel = "expired" | "critical" | "soon" | "upcoming";
+
+export type FailThreshold = "expired" | "critical" | "soon" | "any" | "none";
+
+export interface DeprecationRule {
+  id: string;
+  provider: string;
+  kind: RuleMatchKind;
+  /** Date on which the endpoint/version/model sunsets (YYYY-MM-DD). */
+  sunsetDate: string;
+  /** Exact literal matches (used for model_id or string_pattern). */
+  values?: string[];
+  /** Substring or regex pattern matched against string literals / template text. */
+  pattern?: string;
+  /** Property name + max version string (for api_version rules, e.g. apiVersion <= 2022-11-15). */
+  propertyName?: string;
+  maxDeprecatedVersion?: string;
+  /** SDK object/method chain + deprecated object-argument property (e.g. charges.create + source). */
+  methodChain?: string;
+  deprecatedArg?: string;
+  replacement: string;
+  message: string;
+  referenceUrl?: string;
+}
+
+export interface ScanOptions {
+  asOfDate?: string;
+  extraRules?: DeprecationRule[];
+  rulesOverride?: DeprecationRule[];
+  extensions?: string[];
+}
+
+export interface ScanFinding {
+  ruleId: string;
+  provider: string;
+  kind: RuleMatchKind;
+  filePath: string;
+  line: number;
+  column: number;
+  matchedText: string;
+  sunsetDate: string;
+  daysUntilSunset: number;
+  urgency: UrgencyLevel;
+  replacement: string;
+  message: string;
+  referenceUrl?: string;
+}
+
+export interface ScanReport {
+  rootDir: string;
+  asOfDate: string;
+  filesScanned: number;
+  rulesApplied: number;
+  findings: ScanFinding[];
+  countsByUrgency: Record<UrgencyLevel, number>;
+}
