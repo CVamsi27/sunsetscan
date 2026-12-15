@@ -125,4 +125,7 @@ test("CLI supports custom --registry, JSON/SARIF output, and --fail-on exit code
     assert.equal(status, 1);
   }
   assert.equal(exitedNonZero, true);
+
+  const versionOut = execFileSync(cliPath, ["--version"], { encoding: "utf8" });
+  assert.equal(versionOut.trim(), "sunsetscan 0.1.0");
 });

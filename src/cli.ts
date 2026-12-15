@@ -26,6 +26,7 @@ export interface ParsedCliArgs {
   asOfDate: string | undefined;
   listRules: boolean;
   examples: boolean;
+  version: boolean;
   help: boolean;
 }
 
@@ -56,6 +57,7 @@ Options:
   --as-of <YYYY-MM-DD>                 Evaluate sunset proximity as of date (default: today)
   --examples                           Include unverified illustrative rules
   --list-rules                         Print enabled rules and sources
+  -V, --version                        Print CLI version and exit
   -h, --help                           Show this help
 `);
 }
@@ -72,6 +74,7 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
   let asOfDate: string | undefined;
   let listRules = false;
   let examples = false;
+  let version = false;
   let help = false;
 
   const takeValue = (flag: string, i: number): [string, number] => {
@@ -86,6 +89,10 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
     const arg = argv[i]!;
     if (arg === "-h" || arg === "--help") {
       help = true;
+      continue;
+    }
+    if (arg === "-V" || arg === "--version") {
+      version = true;
       continue;
     }
     if (arg === "--examples") {
@@ -181,6 +188,7 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
     asOfDate,
     listRules,
     examples,
+    version,
     help,
   };
 }
@@ -189,6 +197,10 @@ export function runCli(argv: string[]): number {
   const parsed = parseCliArgs(argv);
   if (parsed.help) {
     printUsage();
+    return 0;
+  }
+  if (parsed.version) {
+    console.log("sunsetscan 0.1.0");
     return 0;
   }
   let extraRules: DeprecationRule[] = [];

@@ -23,3 +23,16 @@ jobs:
           package-manager-cache: false
       - run: npm ci --ignore-scripts
       - run: npm run verify
+      - name: Validate SARIF output and example workflow
+        run: |
+          node dist/lib/cli.js . --format sarif --fail-on none > sunsetscan.sarif
+          node --input-type=module -e '
+            import assert from "node:assert/strict";
+            import { readFileSync } from "node:fs";
+            const sarif = JSON.parse(readFileSync("sunsetscan.sarif", "utf8"));
+            assert.equal(sarif.version, "2.1.0");
+            assert.equal(Array.isArray(sarif.runs), true);
+            const wf = readFileSync("examples/github-actions-sarif.yml", "utf8");
+            assert.match(wf, /github\/codeql-action\/upload-sarif@[0-9a-f]{40}/);
+          '
+          ruby -ryaml -e 'YAML.load_file("examples/github-actions-sarif.yml")'
