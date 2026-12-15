@@ -5,7 +5,8 @@ export {
   formatSarifReport,
   formatTextReport,
 } from "./formatter.ts";
-export { DEFAULT_RULES } from "./registry/default-rules.ts";
+export { EXAMPLE_RULES } from "./registry/examples.ts";
+export { DEFAULT_RULES, REVIEWED_ON } from "./registry/default-rules.ts";
 export {
   computeUrgency,
   scanDirectory,

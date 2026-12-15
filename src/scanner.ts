@@ -88,13 +88,13 @@ export function scanSourceText(
   return scanFile(code, filePath, asOfDate, resolveRules(options));
 }
 
-function scanFile(code: string, filePath: string, asOfDate: string, rules: DeprecationRule[]): ScanFinding[] {
-  const sourceFile = ts.createSourceFile(
-    filePath,
-    code,
-    ts.ScriptTarget.Latest,
-    true,
-  );
+function scanFile(
+  code: string,
+  filePath: string,
+  asOfDate: string,
+  rules: DeprecationRule[],
+): ScanFinding[] {
+  const sourceFile = ts.createSourceFile(filePath, code, ts.ScriptTarget.Latest, true);
 
   const findings: ScanFinding[] = [];
   const dedupe = new Set<string>();
@@ -124,6 +124,7 @@ function scanFile(code: string, filePath: string, asOfDate: string, rules: Depre
       replacement: rule.replacement,
       message: rule.message,
       referenceUrl: rule.referenceUrl,
+      reviewedOn: rule.reviewedOn,
     });
   }
 
@@ -136,8 +137,9 @@ function scanFile(code: string, filePath: string, asOfDate: string, rules: Depre
       } else if (rule.kind === "string_pattern") {
         if (rule.values?.some((val) => text.includes(val))) {
           addFinding(rule, node, text);
-        } else if (rule.pattern && new RegExp(rule.pattern, "i").test(text)) {
-          addFinding(rule, node, text);
+        } else if (rule.pattern) {
+          const match = new RegExp(rule.pattern, "i").exec(text);
+          if (match) addFinding(rule, node, rule.reviewedOn ? match[0] : text);
         }
       }
     }
@@ -155,10 +157,13 @@ function scanFile(code: string, filePath: string, asOfDate: string, rules: Depre
         for (const rule of rules) {
           if (
             rule.kind === "api_version" &&
-            rule.propertyName === propName &&
-            rule.maxDeprecatedVersion &&
+            (rule.ignorePropertyCase
+              ? rule.propertyName?.toLowerCase() === propName.toLowerCase()
+              : rule.propertyName === propName) &&
             /^\d{4}-\d{2}-\d{2}$/.test(val) &&
-            val <= rule.maxDeprecatedVersion
+            (rule.versionEquals
+              ? val === rule.versionEquals
+              : !!rule.maxDeprecatedVersion && val <= rule.maxDeprecatedVersion)
           ) {
             addFinding(rule, node, `${propName}: "${val}"`);
           }
@@ -182,8 +187,7 @@ function scanFile(code: string, filePath: string, asOfDate: string, rules: Depre
               }
               for (const prop of arg.properties) {
                 if (
-                  (ts.isPropertyAssignment(prop) ||
-                    ts.isShorthandPropertyAssignment(prop)) &&
+                  (ts.isPropertyAssignment(prop) || ts.isShorthandPropertyAssignment(prop)) &&
                   getObjectPropertyName(prop.name) === rule.deprecatedArg
                 ) {
                   addFinding(rule, prop, `${rule.methodChain}({ ${rule.deprecatedArg} })`);
@@ -221,11 +225,7 @@ function scanFile(code: string, filePath: string, asOfDate: string, rules: Depre
   return findings;
 }
 
-function collectSourceFiles(
-  rootDir: string,
-  extensions: Set<string>,
-  out: string[],
-): void {
+function collectSourceFiles(rootDir: string, extensions: Set<string>, out: string[]): void {
   const entries = fs.readdirSync(rootDir, { withFileTypes: true });
   for (const entry of entries) {
     if (entry.isDirectory()) {
@@ -243,10 +243,7 @@ function collectSourceFiles(
 /**
  * Recursively scans a directory of TypeScript/JavaScript source files for API sunset risks.
  */
-export function scanDirectory(
-  rootDir: string,
-  options: ScanOptions = {},
-): ScanReport {
+export function scanDirectory(rootDir: string, options: ScanOptions = {}): ScanReport {
   const resolvedRoot = path.resolve(rootDir);
   const asOfDate = toIsoDate(options.asOfDate);
   const rules = resolveRules(options);

@@ -25,6 +25,10 @@ export function validateRules(rules: readonly DeprecationRule[]) {
     if (ids.has(rule.id)) throw new Error(`Duplicate rule ID: ${rule.id}`);
     ids.add(rule.id);
     validDate(rule.sunsetDate);
+    if (rule.reviewedOn !== undefined) validDate(rule.reviewedOn);
+    if (rule.ignorePropertyCase !== undefined && typeof rule.ignorePropertyCase !== "boolean") {
+      throw new Error("ignorePropertyCase must be a boolean");
+    }
     const values = rule.values;
     if (values !== undefined && (!Array.isArray(values) || !values.length || !values.every(text))) {
       throw new Error(`Invalid values for ${rule.id}`);
@@ -43,12 +47,12 @@ export function validateRules(rules: readonly DeprecationRule[]) {
         break;
       case "api_version":
         if (
-          text(rule.propertyName) &&
-          rule.maxDeprecatedVersion &&
-          validDate(rule.maxDeprecatedVersion)
+          !text(rule.propertyName) ||
+          (rule.maxDeprecatedVersion !== undefined && rule.versionEquals !== undefined)
         )
-          continue;
-        break;
+          break;
+        validDate(rule.maxDeprecatedVersion ?? rule.versionEquals ?? "");
+        continue;
       case "sdk_method_arg":
         if (text(rule.methodChain) && text(rule.deprecatedArg)) continue;
         break;

@@ -21,12 +21,15 @@ export interface DeprecationRule {
   /** Property name + max version string (for api_version rules, e.g. apiVersion <= 2022-11-15). */
   propertyName?: string;
   maxDeprecatedVersion?: string;
+  versionEquals?: string;
+  ignorePropertyCase?: boolean;
   /** SDK object/method chain + deprecated object-argument property (e.g. charges.create + source). */
   methodChain?: string;
   deprecatedArg?: string;
   replacement: string;
   message: string;
   referenceUrl?: string;
+  reviewedOn?: string;
 }
 
 export interface ScanOptions {
@@ -50,6 +53,7 @@ export interface ScanFinding {
   replacement: string;
   message: string;
   referenceUrl?: string;
+  reviewedOn?: string;
 }
 
 export interface ScanReport {

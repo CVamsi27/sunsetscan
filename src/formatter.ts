@@ -8,7 +8,9 @@ export function formatTextReport(report: ScanReport): string {
 
   if (report.baseline) {
     const { added, escalated, unchanged, resolved } = report.baseline;
-    lines.push(`Baseline: ${added} new, ${escalated} escalated, ${unchanged} unchanged, ${resolved} resolved`);
+    lines.push(
+      `Baseline: ${added} new, ${escalated} escalated, ${unchanged} unchanged, ${resolved} resolved`,
+    );
     if (!report.findings.length) return lines.join("\n");
   }
 
@@ -29,6 +31,10 @@ export function formatTextReport(report: ScanReport): string {
     lines.push(`  Matched: ${f.matchedText}`);
     lines.push(`  Why: ${f.message}`);
     lines.push(`  Fix: ${f.replacement}`);
+    if (f.referenceUrl)
+      lines.push(
+        `  Source: ${f.referenceUrl}${f.reviewedOn ? " (reviewed " + f.reviewedOn + ")" : ""}`,
+      );
   }
 
   return lines.join("\n");
@@ -64,6 +70,11 @@ export function formatSarifReport(report: ScanReport): string {
         properties: report.baseline ? { baseline: report.baseline } : undefined,
         results: report.findings.map((f) => ({
           ruleId: f.ruleId,
+          properties: {
+            referenceUrl: f.referenceUrl,
+            reviewedOn: f.reviewedOn,
+            sunsetDate: f.sunsetDate,
+          },
           level: mapUrgencyToSarifLevel(f.urgency),
           message: {
             text: `${f.message} Matched '${f.matchedText}' (sunset ${f.sunsetDate}). ${f.replacement}`,

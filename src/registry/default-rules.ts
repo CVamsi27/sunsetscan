@@ -1,101 +1,122 @@
 import type { DeprecationRule } from "../types.ts";
 
-/**
- * Curated multi-provider API, SDK parameter, endpoint, and model deprecation registry.
- */
-export const DEFAULT_RULES: readonly DeprecationRule[] = [
-  {
-    id: "stripe-legacy-api-version",
-    provider: "stripe",
-    kind: "api_version",
-    propertyName: "apiVersion",
-    maxDeprecatedVersion: "2022-11-15",
-    sunsetDate: "2025-12-31",
-    replacement: "Update apiVersion to a current Stripe release (e.g. 2024-06-20 or newer)",
-    message: "Legacy Stripe API version pinned on SDK client initialization.",
-    referenceUrl: "https://docs.stripe.com/upgrades",
-  },
-  {
-    id: "stripe-charges-source-arg",
-    provider: "stripe",
-    kind: "sdk_method_arg",
-    methodChain: "charges.create",
-    deprecatedArg: "source",
-    sunsetDate: "2026-03-31",
-    replacement: "Migrate from Charges + source to PaymentIntents with payment_method",
-    message: "stripe.charges.create({ source }) relies on legacy Charges/Sources flow.",
-    referenceUrl: "https://docs.stripe.com/payments/payment-intents/migration",
-  },
-  {
-    id: "stripe-sources-create",
-    provider: "stripe",
-    kind: "string_pattern",
-    pattern: "sources\\.create|stripe\\.sources\\b|/v1/sources\\b",
-    sunsetDate: "2026-03-31",
-    replacement: "Use PaymentMethods (/v1/payment_methods) and PaymentIntents",
-    message: "Stripe Sources API reference detected.",
-    referenceUrl: "https://docs.stripe.com/sources-deprecation",
-  },
-  {
-    id: "openai-retired-models",
-    provider: "openai",
+// Snapshot of provider notices. Keep groups separate when shutdown dates differ.
+// Do not convert tentative minimum support periods into retirement dates.
+export const REVIEWED_ON = "2026-12-15";
+const references = {
+  openai: "https://developers.openai.com/api/docs/deprecations",
+  anthropic: "https://platform.claude.com/docs/en/about-claude/model-deprecations",
+  shopify: "https://shopify.dev/docs/api/usage/versioning",
+  github: "https://docs.github.com/en/rest/about-the-rest-api/api-versions",
+};
+
+function models(
+  provider: "openai" | "anthropic",
+  sunsetDate: string,
+  values: string[],
+  id = provider + "-models-" + sunsetDate,
+): DeprecationRule {
+  return {
+    id,
+    provider,
     kind: "model_id",
-    values: [
-      "text-davinci-003",
-      "gpt-3.5-turbo-0301",
-      "gpt-4-0314",
-      "gpt-4-vision-preview",
-      "gpt-4-32k",
-    ],
-    sunsetDate: "2025-06-30",
-    replacement: "Use gpt-4o, gpt-4.1, or a currently supported OpenAI model ID",
-    message: "Retired OpenAI model identifier hardcoded in source.",
-    referenceUrl: "https://platform.openai.com/docs/deprecations",
-  },
-  {
-    id: "anthropic-retired-models",
-    provider: "anthropic",
-    kind: "model_id",
-    values: [
-      "claude-2",
-      "claude-2.1",
-      "claude-instant-1.2",
-      "claude-3-sonnet-20240229",
-      "claude-3-opus-20240229",
-    ],
-    sunsetDate: "2026-01-05",
-    replacement: "Use a current Claude model ID (e.g. claude-sonnet-4 or claude-opus-4)",
-    message: "Retired or sunsetting Anthropic Claude model ID hardcoded in source.",
-    referenceUrl: "https://docs.anthropic.com/en/docs/about-claude/model-deprecations",
-  },
-  {
-    id: "meta-graph-legacy-versions",
-    provider: "meta",
-    kind: "string_pattern",
-    pattern: "graph\\.facebook\\.com/v(1[5-9])\\.0\\b",
-    sunsetDate: "2026-05-15",
-    replacement: "Upgrade Meta Graph / WhatsApp Cloud API base URL to v21.0 or newer",
-    message: "Legacy Meta Graph API version URL detected.",
-    referenceUrl: "https://developers.facebook.com/docs/graph-api/changelog/",
-  },
-  {
-    id: "shopify-legacy-rest-admin",
+    values,
+    sunsetDate,
+    referenceUrl: references[provider],
+    reviewedOn: REVIEWED_ON,
+    message: "This model ID has a published retirement date on the provider's direct API.",
+    replacement:
+      "Check the provider migration table for a supported replacement and rerun your evaluation suite.",
+  };
+}
+
+function shopify(version: string, sunsetDate: string): DeprecationRule {
+  return {
+    id: "shopify-admin-" + version,
     provider: "shopify",
     kind: "string_pattern",
-    pattern: "/admin/api/(2023-\\d{2}|2024-01|2024-04)(?:/|$)|/admin/api/[^/]+/products\\.json\\b",
-    sunsetDate: "2026-04-01",
-    replacement: "Migrate to current GraphQL Admin API (2025-01+ productSet / Product API)",
-    message: "Deprecated Shopify REST Admin API version or /products.json endpoint detected.",
-    referenceUrl: "https://shopify.dev/docs/api/admin-rest",
-  },
+    pattern: "/admin/api/" + version + "(?=[/?#]|$)",
+    sunsetDate,
+    referenceUrl: references.shopify,
+    reviewedOn: REVIEWED_ON,
+    message:
+      "This Shopify Admin API version reaches end of support at 15:00 UTC on the listed date.",
+    replacement:
+      "Pin a supported stable version and test the response schema before Shopify falls forward.",
+  };
+}
+
+export const DEFAULT_RULES: readonly DeprecationRule[] = [
+  models("openai", "2024-01-04", ["text-davinci-003"]),
+  models("openai", "2024-09-13", ["gpt-3.5-turbo-0301"]),
+  models("openai", "2024-12-06", ["gpt-4-vision-preview"]),
+  models("openai", "2025-06-06", ["gpt-4-32k", "gpt-4-32k-0613", "gpt-4-32k-0314"]),
+  models("openai", "2026-03-26", ["gpt-4-0314", "gpt-4-0125-preview"], "openai-retired-models"),
+  models("openai", "2026-10-23", ["gpt-4", "gpt-4-0613"]),
+  models("openai", "2027-01-06", [
+    "tts-1",
+    "tts-1-hd",
+    "gpt-4o-mini-tts",
+    "gpt-4o-mini-tts-2025-03-20",
+    "gpt-4o-mini-tts-2025-12-15",
+  ]),
+  models("openai", "2027-01-14", [
+    "gpt-4o",
+    "gpt-4o-2024-08-06",
+    "gpt-4o-2024-11-20",
+    "gpt-4o-mini",
+    "gpt-4o-mini-2024-07-18",
+    "gpt-4.1",
+    "gpt-4.1-2025-04-14",
+    "gpt-4.1-mini",
+    "gpt-4.1-mini-2025-04-14",
+  ]),
+  models("openai", "2027-01-20", [
+    "gpt-realtime",
+    "gpt-realtime-2025-08-28",
+    "gpt-audio",
+    "gpt-audio-2025-08-28",
+    "gpt-realtime-mini",
+    "gpt-audio-mini",
+  ]),
+  models("openai", "2027-02-26", [
+    "whisper-1",
+    "gpt-4o-transcribe",
+    "gpt-4o-mini-transcribe",
+    "gpt-4o-mini-transcribe-2025-12-15",
+    "gpt-4o-transcribe-diarize",
+  ]),
+  models(
+    "anthropic",
+    "2025-07-21",
+    ["claude-2.0", "claude-2.1", "claude-3-sonnet-20240229"],
+    "anthropic-retired-models",
+  ),
+  models("anthropic", "2026-01-05", ["claude-3-opus-20240229"]),
+  models("anthropic", "2026-02-19", ["claude-3-7-sonnet-20250219", "claude-3-5-haiku-20241022"]),
+  models("anthropic", "2026-04-20", ["claude-3-haiku-20240307"]),
+  models("anthropic", "2026-06-15", ["claude-opus-4-20250514", "claude-sonnet-4-20250514"]),
+  models("anthropic", "2026-08-05", ["claude-opus-4-1-20250805"]),
+  models("anthropic", "2026-11-30", ["claude-sonnet-4-5-20250929"]),
+  models("anthropic", "2027-01-22", ["claude-opus-4-5-20251101"]),
+  shopify("2025-04", "2026-04-16"),
+  shopify("2025-07", "2026-07-16"),
+  shopify("2025-10", "2026-10-16"),
+  shopify("2026-01", "2027-01-16"),
+  shopify("2026-04", "2027-04-16"),
+  shopify("2026-07", "2027-07-16"),
+  shopify("2026-10", "2027-10-16"),
   {
-    id: "twilio-legacy-regional-domains",
-    provider: "twilio",
-    kind: "string_pattern",
-    values: ["api.au1.twilio.com", "api.ie1.twilio.com"],
-    sunsetDate: "2026-04-28",
-    replacement: "Use global/current Twilio API edge domain (api.twilio.com)",
-    message: "Deprecated Twilio regional API domain detected.",
-    referenceUrl: "https://www.twilio.com/en-us/changelog",
+    id: "github-rest-2022-11-28",
+    provider: "github",
+    kind: "api_version",
+    propertyName: "X-GitHub-Api-Version",
+    versionEquals: "2022-11-28",
+    ignorePropertyCase: true,
+    sunsetDate: "2028-03-10",
+    referenceUrl: references.github,
+    reviewedOn: REVIEWED_ON,
+    message: "GitHub has announced closure of this REST API version.",
+    replacement: "Test the 2026-03-10 REST contract and update the version header.",
   },
 ];

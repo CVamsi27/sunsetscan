@@ -6,6 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import {
   formatSarifReport,
+  EXAMPLE_RULES,
   scanDirectory,
   scanSourceText,
 } from "../src/index.ts";
@@ -23,6 +24,7 @@ test("scanSourceText detects deprecated Stripe, OpenAI, Anthropic, Meta, Shopify
   ].join("\n");
 
   const findings = scanSourceText(code, "src/billing.ts", {
+    extraRules: [...EXAMPLE_RULES],
     asOfDate: "2026-04-01",
   });
 
@@ -41,7 +43,7 @@ test("scanSourceText ignores identical deprecated identifiers inside comments", 
   const commentedCode = [
     '// Deprecated example: new Stripe("k", { apiVersion: "2022-11-15" });',
     "/* Do not use gpt-4-0314 or claude-2 or graph.facebook.com/v18.0 or api.au1.twilio.com */",
-    'const okModel = "gpt-4o";',
+    'const okModel = "local-demo";',
   ].join("\n");
 
   const findings = scanSourceText(commentedCode, "src/clean.ts", {

@@ -13,9 +13,18 @@ node src/cli.ts /path/to/repo --format text
 node src/cli.ts /path/to/repo --format sarif --fail-on critical
 ```
 
+## Coverage reviewed on 2026-12-15
+
+The default registry includes selected exact model IDs from [OpenAI](https://developers.openai.com/api/docs/deprecations) and [Anthropic](https://platform.claude.com/docs/en/about-claude/model-deprecations), [Shopify Admin versions](https://shopify.dev/docs/api/usage/versioning) from 2025-04 to 2026-10 and the [GitHub REST version header](https://docs.github.com/en/rest/about-the-rest-api/api-versions). Each default finding carries the source URL and review date. Run `node src/cli.ts --list-rules --format json` to inspect the exact identifiers and dates.
+
+- The registry runs offline. It covers the listed direct APIs. Cloud resellers, aliases and private deployments can use different schedules.
+- The scanner compares UTC calendar dates. Shopify support ends at 15:00 UTC on its listed day and unsupported requests may move to a different version. The urgency label changes at the start of that day.
+- `--as-of` changes the evaluation day while keeping the current rule snapshot. It does not reconstruct what was known in the past.
+- Earlier illustrative Stripe, Twilio, Meta and broad Shopify patterns remain available with `--examples` or `EXAMPLE_RULES` in the library. Their dates are unverified. Keep this option out of release checks. Review a new baseline after upgrading from the original example rules.
+
 ## Adopt incrementally in CI
 
-Requires Node 24+. Run from the same root and keep the same registry for each comparison. The bundled rules illustrate matching strategies and contain example deadlines. Verify dates and applicability with providers before using the results to block a release. A match indicates a candidate for review. Source literals alone cannot establish that a call runs in production.
+Requires Node 24+. Run from the same root and keep the same registry for each comparison. The default rules use a dated snapshot of provider notices. Recheck the linked notice and scope before relying on a deadline. A match indicates a candidate for review. Source literals alone cannot establish that a call runs in production.
 
 ```sh
 # Create a new baseline file once, on a reviewed revision
@@ -42,7 +51,7 @@ Example `team-rules.json` for an internal migration
 ]
 ```
 
-Use `--registry` to append trusted rules or `--registry-only` to replace the examples. Patterns execute as JavaScript regular expressions, so review them before use. Rule IDs must be unique. `--as-of YYYY-MM-DD` sets the evaluation day in UTC.
+Use `--registry` to append trusted rules or `--registry-only` to replace the defaults. Patterns execute as JavaScript regular expressions, so review them before use. Rule IDs must be unique. `--as-of YYYY-MM-DD` sets the evaluation day in UTC.
 
 A baseline stores SHA-256 hashes of relative paths, rule IDs, deadlines and matched text together with counts and urgency. Blank lines and shifts within a file do not reopen issues. New occurrences, changed deadlines and higher urgency do. A rename counts as a removal and an addition. Review resolved counts before replacing a baseline with a newly generated file. The command refuses to overwrite an existing file. Keep full reports private because they can include source text.
 

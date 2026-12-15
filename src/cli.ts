@@ -9,6 +9,8 @@ import {
   formatSarifReport,
   formatTextReport,
 } from "./formatter.ts";
+import { EXAMPLE_RULES } from "./registry/examples.ts";
+import { validateRules } from "./registry/validate.ts";
 import { DEFAULT_RULES } from "./registry/default-rules.ts";
 import { scanDirectory } from "./scanner.ts";
 import type { DeprecationRule, FailThreshold } from "./types.ts";
@@ -23,6 +25,7 @@ export interface ParsedCliArgs {
   outputPath?: string;
   asOfDate: string | undefined;
   listRules: boolean;
+  examples: boolean;
   help: boolean;
 }
 
@@ -51,7 +54,8 @@ Options:
   --registry <file.json>               Append custom JSON DeprecationRule[] definitions
   --registry-only <file.json>          Use only your reviewed rules (no examples)
   --as-of <YYYY-MM-DD>                 Evaluate sunset proximity as of date (default: today)
-  --list-rules                         Print built-in provider rules and exit
+  --examples                           Include unverified illustrative rules
+  --list-rules                         Print enabled rules and sources
   -h, --help                           Show this help
 `);
 }
@@ -67,6 +71,7 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
   let outputPath: string | undefined;
   let asOfDate: string | undefined;
   let listRules = false;
+  let examples = false;
   let help = false;
 
   const takeValue = (flag: string, i: number): [string, number] => {
@@ -81,6 +86,10 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
     const arg = argv[i]!;
     if (arg === "-h" || arg === "--help") {
       help = true;
+      continue;
+    }
+    if (arg === "--examples") {
+      examples = true;
       continue;
     }
     if (arg === "--list-rules") {
@@ -171,6 +180,7 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
     outputPath,
     asOfDate,
     listRules,
+    examples,
     help,
   };
 }
@@ -181,14 +191,6 @@ export function runCli(argv: string[]): number {
     printUsage();
     return 0;
   }
-  if (parsed.listRules) {
-    console.error("Bundled examples only. Verify dates with providers before enforcing.");
-    for (const rule of DEFAULT_RULES) {
-      console.log(`${rule.id} [${rule.provider}] (${rule.kind}, sunset ${rule.sunsetDate})`);
-    }
-    return 0;
-  }
-
   let extraRules: DeprecationRule[] = [];
   if (parsed.registryPath) {
     const raw = fs.readFileSync(path.resolve(parsed.registryPath), "utf8");
@@ -199,12 +201,25 @@ export function runCli(argv: string[]): number {
     extraRules = loaded as DeprecationRule[];
   }
 
-  if (!parsed.registryOnly)
-    console.error("Bundled rules use example deadlines. Use --registry-only for reviewed dates.");
-  const full = scanDirectory(parsed.targetDir, {
-    asOfDate: parsed.asOfDate,
-    ...(parsed.registryOnly ? { rulesOverride: extraRules } : { extraRules }),
-  });
+  if (parsed.examples && parsed.registryOnly)
+    throw new Error("Use either --examples or --registry-only");
+  if (parsed.examples)
+    console.error("Example rules contain unverified deadlines. Use for demos only.");
+  const rules = parsed.registryOnly
+    ? extraRules
+    : [...DEFAULT_RULES, ...(parsed.examples ? EXAMPLE_RULES : []), ...extraRules];
+  if (parsed.listRules) {
+    validateRules(rules);
+    if (parsed.format === "json") console.log(JSON.stringify(rules, null, 2));
+    else
+      for (const rule of rules) {
+        console.log(
+          `${rule.id} [${rule.provider}] ${rule.sunsetDate} ${rule.values?.join(", ") ?? rule.propertyName ?? rule.pattern ?? rule.kind} ${rule.referenceUrl ?? ""}`,
+        );
+      }
+    return 0;
+  }
+  const full = scanDirectory(parsed.targetDir, { asOfDate: parsed.asOfDate, rulesOverride: rules });
 
   if (!full.filesScanned) throw new Error("No supported source files found");
   if (parsed.outputPath) {
