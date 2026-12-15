@@ -2,10 +2,14 @@
 
 MIT-licensed TypeScript/JavaScript AST CLI that scans application source code (not just `package.json`) for pinned third-party API versions, retired LLM model IDs, deprecated endpoints, and unsafe SDK parameters before sunset day.
 
+## Production
+
+Follow [the release checklist](RELEASE.md) for deployment, verification and rollback. Run `npm ci --ignore-scripts` and `npm run verify` in a clean checkout.
+
 ## Run locally
 
 ```sh
-npm install
+npm ci --ignore-scripts
 npm run typecheck
 npm test
 node src/cli.ts --list-rules
@@ -21,6 +25,12 @@ The default registry includes selected exact model IDs from [OpenAI](https://dev
 - The scanner compares UTC calendar dates. Shopify support ends at 15:00 UTC on its listed day and unsupported requests may move to a different version. The urgency label changes at the start of that day.
 - `--as-of` changes the evaluation day while keeping the current rule snapshot. It does not reconstruct what was known in the past.
 - Earlier illustrative Stripe, Twilio, Meta and broad Shopify patterns remain available with `--examples` or `EXAMPLE_RULES` in the library. Their dates are unverified. Keep this option out of release checks. Review a new baseline after upgrading from the original example rules.
+
+## Scan limits
+
+Directory scans cover `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs` and `.cjs`. They skip symlink entries and directories named `node_modules`, `.git`, `dist`, `build`, `coverage` and `.next`. A directly supplied unsupported file, invalid UTF-8 or a TypeScript parser error stops the CLI with exit 2. A directory without supported files also stops the CLI. Syntax checks do not perform type checking.
+
+Custom string rules include only the matched part of a literal in reports. Review existing baselines after upgrading because this changes some fingerprints. A broad regex can still include sensitive text. Keep reports private.
 
 ## Adopt incrementally in CI
 

@@ -11,7 +11,7 @@ import type {
   UrgencyLevel,
 } from "./types.ts";
 
-const DEFAULT_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"]);
+const DEFAULT_EXTENSIONS = new Set([".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"]);
 const IGNORED_DIRS = new Set(["node_modules", ".git", "dist", "build", "coverage", ".next"]);
 
 function toIsoDate(value?: string): string {
@@ -96,6 +96,16 @@ function scanFile(
 ): ScanFinding[] {
   const sourceFile = ts.createSourceFile(filePath, code, ts.ScriptTarget.Latest, true);
 
+  // TypeScript returns a recovery tree even for truncated or invalid input.
+  // Require diagnostics to be available before reporting a successful scan.
+  const { parseDiagnostics } = sourceFile as ts.SourceFile & {
+    parseDiagnostics?: readonly ts.Diagnostic[];
+  };
+  if (!parseDiagnostics) throw Error("TypeScript parser did not expose syntax diagnostics");
+  if (parseDiagnostics.length) {
+    const pos = sourceFile.getLineAndCharacterOfPosition(parseDiagnostics[0].start ?? 0);
+    throw Error("Cannot parse " + filePath + ":" + (pos.line + 1) + ":" + (pos.character + 1));
+  }
   const findings: ScanFinding[] = [];
   const dedupe = new Set<string>();
 
@@ -135,11 +145,12 @@ function scanFile(
           addFinding(rule, node, text);
         }
       } else if (rule.kind === "string_pattern") {
-        if (rule.values?.some((val) => text.includes(val))) {
-          addFinding(rule, node, text);
+        const literal = rule.values?.find((val) => text.includes(val));
+        if (literal) {
+          addFinding(rule, node, literal);
         } else if (rule.pattern) {
           const match = new RegExp(rule.pattern, "i").exec(text);
-          if (match) addFinding(rule, node, rule.reviewedOn ? match[0] : text);
+          if (match) addFinding(rule, node, match[0]);
         }
       }
     }
@@ -254,6 +265,8 @@ export function scanDirectory(rootDir: string, options: ScanOptions = {}): ScanR
   const files: string[] = [];
   const stat = fs.statSync(resolvedRoot);
   if (stat.isFile()) {
+    if (!extensions.has(path.extname(resolvedRoot).toLowerCase()))
+      throw Error("Unsupported source extension");
     files.push(resolvedRoot);
   } else {
     collectSourceFiles(resolvedRoot, extensions, files);
@@ -262,8 +275,14 @@ export function scanDirectory(rootDir: string, options: ScanOptions = {}): ScanR
 
   const findings: ScanFinding[] = [];
   for (const absFile of files) {
-    const code = fs.readFileSync(absFile, "utf8");
     const relPath = stat.isFile() ? path.basename(absFile) : path.relative(resolvedRoot, absFile);
+    const bytes = fs.readFileSync(absFile);
+    let code: string;
+    try {
+      code = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch {
+      throw Error("Invalid UTF-8 encoding in " + relPath);
+    }
     findings.push(...scanFile(code, relPath, asOfDate, rules));
   }
 

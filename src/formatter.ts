@@ -64,7 +64,6 @@ export function formatSarifReport(report: ScanReport): string {
           driver: {
             name: "SunsetScan",
             version: "0.1.0",
-            informationUri: "https://github.com/CVamsi27/sunsetscan",
           },
         },
         properties: report.baseline ? { baseline: report.baseline } : undefined,
@@ -82,7 +81,13 @@ export function formatSarifReport(report: ScanReport): string {
           locations: [
             {
               physicalLocation: {
-                artifactLocation: { uri: f.filePath },
+                artifactLocation: {
+                  uri: f.filePath
+                    .replaceAll("\\", "/")
+                    .split("/")
+                    .map(encodeURIComponent)
+                    .join("/"),
+                },
                 region: { startLine: f.line, startColumn: f.column },
               },
             },

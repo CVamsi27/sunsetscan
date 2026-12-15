@@ -2,7 +2,7 @@
   "name": "sunsetscan",
   "version": "0.1.0",
   "license": "MIT",
-  "description": "Repo-scoped AST scanner that detects deprecated Stripe, OpenAI, Anthropic, Meta/WhatsApp, Shopify, and Twilio API calls before sunset day.",
+  "description": "AST scanner and CI baseline for JavaScript and TypeScript API sunsets and model retirements.",
   "type": "module",
   "bin": {
     "sunset-scan": "./dist/lib/cli.js"
@@ -16,12 +16,15 @@
   "files": [
     "dist/lib/",
     "README.md",
+    "RELEASE.md",
     "LICENSE"
   ],
   "engines": {
     "node": ">=24"
   },
   "scripts": {
+    "verify": "npm run typecheck && npm test && npm run build && npm run smoke:package && npm audit --audit-level=moderate",
+    "smoke:package": "node scripts/smoke-package.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --test test/*.test.ts",
     "cli": "node src/cli.ts",

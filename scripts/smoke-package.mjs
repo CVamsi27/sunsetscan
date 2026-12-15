@@ -1,0 +1,76 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+const dir = mkdtempSync(join(tmpdir(), "sunsetscan-package-"));
+const run = (cmd, args, expected = 0, cwd = dir, input = "") => {
+  const result = spawnSync(cmd, args, {
+    cwd,
+    input,
+    encoding: "utf8",
+    timeout: 90000,
+  });
+  assert.equal(result.status, expected, result.error?.message ?? result.stderr + result.stdout);
+  return result.stdout;
+};
+try {
+  const [artifact] = JSON.parse(
+    run("npm", ["pack", "--json", "--pack-destination", dir], 0, process.cwd()),
+  );
+  const files = artifact.files.map((f) => f.path);
+  const modules = [
+    "baseline",
+    "cli",
+    "formatter",
+    "index",
+    "registry/default-rules",
+    "registry/examples",
+    "registry/validate",
+    "scanner",
+    "types",
+  ];
+  const expected = [
+    "README.md", "RELEASE.md",
+    "LICENSE",
+    "package.json",
+    ...modules.flatMap((m) => ["dist/lib/" + m + ".js", "dist/lib/" + m + ".d.ts"]),
+  ];
+  assert.deepEqual(files.sort(), expected.sort(), "Review new, missing or stale package contents");
+  writeFileSync(join(dir, "package.json"), '{"private":true,"type":"module"}');
+  run("npm", [
+    "install",
+    "--ignore-scripts",
+    "--no-audit",
+    "--no-fund",
+    "--prefer-offline",
+    join(dir, artifact.filename),
+  ]);
+  const bin = join(dir, "node_modules/.bin/sunset-scan");
+  const source =
+    'import { scanSourceText } from "sunsetscan"; const rows=scanSourceText(\'const model="gpt-4-0314";\',"file.ts"); if (rows.length!==1) throw Error("missing finding");';
+  writeFileSync(join(dir, "client.ts"), 'const m="gpt-4-0314";');
+  const report = run(bin, ["client.ts", "--format", "json", "--as-of", "2026-12-15"], 1);
+  assert.equal(JSON.parse(report).findings[0].urgency, "expired");
+  run(bin, ["client.ts", "--write-baseline", "baseline.json"]);
+  run(bin, ["client.ts", "--baseline", "baseline.json"]);
+  run(bin, ["absent.ts"], 2);
+  writeFileSync(join(dir, "consumer.mts"), source);
+  run(process.execPath, [
+    resolve("node_modules/typescript/bin/tsc"),
+    "--strict",
+    "--module",
+    "nodenext",
+    "--target",
+    "es2023",
+    "consumer.mts",
+  ]);
+  run(process.execPath, ["consumer.mjs"]);
+  console.log(
+    "Verified packed contents, isolated install, CLI exit codes, declarations and library",
+    artifact.integrity,
+  );
+} finally {
+  rmSync(dir, { recursive: true, force: true });
+}
