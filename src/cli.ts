@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { compareBaseline, createBaseline } from "./baseline.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { realpathSync } from "node:fs";
@@ -17,6 +18,9 @@ export interface ParsedCliArgs {
   format: "text" | "json" | "sarif";
   failOn: FailThreshold;
   registryPath: string | null;
+  registryOnly: boolean;
+  baselinePath?: string;
+  outputPath?: string;
   asOfDate: string | undefined;
   listRules: boolean;
   help: boolean;
@@ -42,7 +46,10 @@ Options:
   --format <text|json|sarif>           Output format (default: text)
   --fail-on <expired|critical|soon|any|none>
                                        Exit 1 if findings match threshold (default: any)
+  --write-baseline <file.json>         Save current findings to a new file and exit 0
+  --baseline <file.json>               Report only new and escalated findings
   --registry <file.json>               Append custom JSON DeprecationRule[] definitions
+  --registry-only <file.json>          Use only your reviewed rules (no examples)
   --as-of <YYYY-MM-DD>                 Evaluate sunset proximity as of date (default: today)
   --list-rules                         Print built-in provider rules and exit
   -h, --help                           Show this help
@@ -55,6 +62,9 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
   let format: ParsedCliArgs["format"] = "text";
   let failOn: FailThreshold = "any";
   let registryPath: string | null = null;
+  let registryOnly = false;
+  let baselinePath: string | undefined;
+  let outputPath: string | undefined;
   let asOfDate: string | undefined;
   let listRules = false;
   let help = false;
@@ -75,6 +85,17 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
     }
     if (arg === "--list-rules") {
       listRules = true;
+      continue;
+    }
+    if (/^--(?:write-)?baseline(?:=|$)/.test(arg)) {
+      if (baselinePath || outputPath) throw new Error("Choose one baseline option");
+      const [value, next] = arg.includes("=")
+        ? ([arg.slice(arg.indexOf("=") + 1), i] as const)
+        : takeValue(arg, i);
+      if (!value) throw new Error("Missing baseline path");
+      if (arg.startsWith("--write-")) outputPath = value;
+      else baselinePath = value;
+      i = next;
       continue;
     }
     if (arg === "--format") {
@@ -111,14 +132,15 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
       failOn = val as FailThreshold;
       continue;
     }
-    if (arg === "--registry") {
-      const [val, nextI] = takeValue(arg, i);
-      registryPath = val;
-      i = nextI;
-      continue;
-    }
-    if (arg.startsWith("--registry=")) {
-      registryPath = arg.slice(11);
+    if (/^--registry(?:-only)?(?:=|$)/.test(arg)) {
+      if (registryPath) throw new Error("Choose one registry option");
+      const [value, next] = arg.includes("=")
+        ? ([arg.slice(arg.indexOf("=") + 1), i] as const)
+        : takeValue(arg, i);
+      if (!value) throw new Error("Missing registry path");
+      registryPath = value;
+      registryOnly = arg.startsWith("--registry-only");
+      i = next;
       continue;
     }
     if (arg === "--as-of") {
@@ -134,10 +156,9 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
     if (arg.startsWith("-")) {
       throw new Error(`Unknown option: ${arg}`);
     }
-    if (!hasTarget) {
-      targetDir = arg;
-      hasTarget = true;
-    }
+    if (hasTarget) throw new Error("Supply one scan target");
+    targetDir = arg;
+    hasTarget = true;
   }
 
   return {
@@ -145,6 +166,9 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
     format,
     failOn,
     registryPath,
+    registryOnly,
+    baselinePath,
+    outputPath,
     asOfDate,
     listRules,
     help,
@@ -158,6 +182,7 @@ export function runCli(argv: string[]): number {
     return 0;
   }
   if (parsed.listRules) {
+    console.error("Bundled examples only. Verify dates with providers before enforcing.");
     for (const rule of DEFAULT_RULES) {
       console.log(`${rule.id} [${rule.provider}] (${rule.kind}, sunset ${rule.sunsetDate})`);
     }
@@ -168,16 +193,30 @@ export function runCli(argv: string[]): number {
   if (parsed.registryPath) {
     const raw = fs.readFileSync(path.resolve(parsed.registryPath), "utf8");
     const loaded = JSON.parse(raw) as unknown;
-    if (!Array.isArray(loaded)) {
-      throw new Error("--registry JSON file must contain an array of rules");
+    if (!Array.isArray(loaded) || !loaded.length) {
+      throw new Error("Registry JSON must contain a nonempty array of rules");
     }
     extraRules = loaded as DeprecationRule[];
   }
 
-  const report = scanDirectory(parsed.targetDir, {
+  if (!parsed.registryOnly)
+    console.error("Bundled rules use example deadlines. Use --registry-only for reviewed dates.");
+  const full = scanDirectory(parsed.targetDir, {
     asOfDate: parsed.asOfDate,
-    extraRules,
+    ...(parsed.registryOnly ? { rulesOverride: extraRules } : { extraRules }),
   });
+
+  if (!full.filesScanned) throw new Error("No supported source files found");
+  if (parsed.outputPath) {
+    fs.writeFileSync(parsed.outputPath, JSON.stringify(createBaseline(full), null, 2) + "\n", {
+      flag: "wx",
+    });
+    console.log(`Saved ${full.findings.length} finding(s) to ${parsed.outputPath}`);
+    return 0;
+  }
+  const report = parsed.baselinePath
+    ? compareBaseline(full, JSON.parse(fs.readFileSync(parsed.baselinePath, "utf8")))
+    : full;
 
   if (parsed.format === "json") {
     console.log(formatJsonReport(report));

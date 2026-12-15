@@ -1,3 +1,4 @@
+import { validateRules, validDate } from "./registry/validate.ts";
 import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
@@ -14,10 +15,7 @@ const DEFAULT_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"
 const IGNORED_DIRS = new Set(["node_modules", ".git", "dist", "build", "coverage", ".next"]);
 
 function toIsoDate(value?: string): string {
-  if (value && /^\d{4}-\d{2}-\d{2}$/.test(value.trim())) {
-    return value.trim();
-  }
-  return new Date().toISOString().slice(0, 10);
+  return value === undefined ? new Date().toISOString().slice(0, 10) : validDate(value);
 }
 
 /**
@@ -27,12 +25,9 @@ export function computeUrgency(
   sunsetDate: string,
   asOfDate: string,
 ): { daysUntilSunset: number; urgency: UrgencyLevel } {
-  const sunsetMs = Date.parse(`${sunsetDate}T00:00:00Z`);
-  const asOfMs = Date.parse(`${asOfDate}T00:00:00Z`);
-  const daysUntilSunset =
-    Number.isFinite(sunsetMs) && Number.isFinite(asOfMs)
-      ? Math.round((sunsetMs - asOfMs) / 86_400_000)
-      : 999;
+  const sunsetMs = Date.parse(validDate(sunsetDate));
+  const asOfMs = Date.parse(validDate(asOfDate));
+  const daysUntilSunset = (sunsetMs - asOfMs) / 86_400_000;
 
   let urgency: UrgencyLevel;
   if (daysUntilSunset <= 0) {
@@ -75,10 +70,9 @@ function buildTemplatePreview(node: ts.TemplateExpression): string {
 }
 
 function resolveRules(options: ScanOptions): DeprecationRule[] {
-  if (options.rulesOverride) {
-    return [...options.rulesOverride];
-  }
-  return [...DEFAULT_RULES, ...(options.extraRules ?? [])];
+  const rules = options.rulesOverride ?? [...DEFAULT_RULES, ...(options.extraRules ?? [])];
+  validateRules(rules);
+  return rules;
 }
 
 /**
@@ -91,7 +85,10 @@ export function scanSourceText(
   options: ScanOptions = {},
 ): ScanFinding[] {
   const asOfDate = toIsoDate(options.asOfDate);
-  const rules = resolveRules(options);
+  return scanFile(code, filePath, asOfDate, resolveRules(options));
+}
+
+function scanFile(code: string, filePath: string, asOfDate: string, rules: DeprecationRule[]): ScanFinding[] {
   const sourceFile = ts.createSourceFile(
     filePath,
     code,
@@ -270,7 +267,7 @@ export function scanDirectory(
   for (const absFile of files) {
     const code = fs.readFileSync(absFile, "utf8");
     const relPath = stat.isFile() ? path.basename(absFile) : path.relative(resolvedRoot, absFile);
-    findings.push(...scanSourceText(code, relPath, { ...options, asOfDate }));
+    findings.push(...scanFile(code, relPath, asOfDate, rules));
   }
 
   const countsByUrgency: Record<UrgencyLevel, number> = {

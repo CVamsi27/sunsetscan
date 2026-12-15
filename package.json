@@ -5,13 +5,16 @@
   "description": "Repo-scoped AST scanner that detects deprecated Stripe, OpenAI, Anthropic, Meta/WhatsApp, Shopify, and Twilio API calls before sunset day.",
   "type": "module",
   "bin": {
-    "sunset-scan": "./src/cli.ts"
+    "sunset-scan": "./dist/lib/cli.js"
   },
   "exports": {
-    ".": "./src/index.ts"
+    ".": {
+      "types": "./dist/lib/index.d.ts",
+      "import": "./dist/lib/index.js"
+    }
   },
   "files": [
-    "src/",
+    "dist/lib/",
     "README.md",
     "LICENSE"
   ],
@@ -21,12 +24,16 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "node --test test/*.test.ts",
-    "cli": "node src/cli.ts"
+    "cli": "node src/cli.ts",
+    "build:lib": "tsc -p tsconfig.build.json",
+    "build": "npm run build:lib",
+    "prepack": "npm run build:lib"
   },
   "dependencies": {
     "typescript": "^5.8.2"
   },
   "devDependencies": {
     "@types/node": "^24.0.0"
-  }
+  },
+  "types": "./dist/lib/index.d.ts"
 }

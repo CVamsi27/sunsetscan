@@ -53,6 +53,7 @@ export interface ScanFinding {
 }
 
 export interface ScanReport {
+  baseline?: { added: number; escalated: number; unchanged: number; resolved: number };
   rootDir: string;
   asOfDate: string;
   filesScanned: number;

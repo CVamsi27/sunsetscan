@@ -1,3 +1,4 @@
+export { compareBaseline, createBaseline, type Baseline } from "./baseline.ts";
 export {
   exceedsFailThreshold,
   formatJsonReport,

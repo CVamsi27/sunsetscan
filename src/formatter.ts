@@ -6,6 +6,12 @@ export function formatTextReport(report: ScanReport): string {
     `Scanned ${report.filesScanned} file(s) with ${report.rulesApplied} rule(s) -> ${report.findings.length} finding(s)`,
   ];
 
+  if (report.baseline) {
+    const { added, escalated, unchanged, resolved } = report.baseline;
+    lines.push(`Baseline: ${added} new, ${escalated} escalated, ${unchanged} unchanged, ${resolved} resolved`);
+    if (!report.findings.length) return lines.join("\n");
+  }
+
   if (report.findings.length === 0) {
     lines.push("No deprecated API versions, retired models, or legacy SDK calls detected.");
     return lines.join("\n");
@@ -55,6 +61,7 @@ export function formatSarifReport(report: ScanReport): string {
             informationUri: "https://github.com/CVamsi27/sunsetscan",
           },
         },
+        properties: report.baseline ? { baseline: report.baseline } : undefined,
         results: report.findings.map((f) => ({
           ruleId: f.ruleId,
           level: mapUrgencyToSarifLevel(f.urgency),
