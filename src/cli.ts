@@ -3,6 +3,7 @@ import { compareBaseline, createBaseline } from "./baseline.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import {
   PACKAGE_VERSION,
   exceedsFailThreshold,
@@ -306,7 +307,7 @@ const isEntrypoint = (() => {
     return false;
   }
   try {
-    return realpathSync(process.argv[1]) === realpathSync(import.meta.filename);
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
   } catch {
     return false;
   }
