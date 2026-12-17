@@ -12,7 +12,20 @@ import type {
 } from "./types.ts";
 
 const DEFAULT_EXTENSIONS = new Set([".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"]);
-const IGNORED_DIRS = new Set(["node_modules", ".git", "dist", "build", "coverage", ".next"]);
+const IGNORED_DIRS = new Set([
+  "node_modules",
+  ".git",
+  "dist",
+  "build",
+  "coverage",
+  ".next",
+  ".nuxt",
+  ".svelte-kit",
+  ".turbo",
+  "out",
+  ".vercel",
+]);
+const HEADER_SETTER_METHODS = new Set(["set", "append", "setHeader"]);
 
 function toIsoDate(value?: string): string {
   return value === undefined ? new Date().toISOString().slice(0, 10) : validDate(value);
@@ -61,6 +74,27 @@ function getObjectPropertyName(name: ts.PropertyName): string | null {
   return null;
 }
 
+function unwrapExpression(expr: ts.Expression): ts.Expression {
+  let current = expr;
+  while (
+    ts.isParenthesizedExpression(current) ||
+    ts.isAsExpression(current) ||
+    ts.isSatisfiesExpression(current) ||
+    ts.isTypeAssertionExpression(current)
+  ) {
+    current = current.expression;
+  }
+  return current;
+}
+
+function unwrapStringLiteral(expr: ts.Expression): string | null {
+  const inner = unwrapExpression(expr);
+  if (ts.isStringLiteral(inner) || ts.isNoSubstitutionTemplateLiteral(inner)) {
+    return inner.text;
+  }
+  return null;
+}
+
 function buildTemplatePreview(node: ts.TemplateExpression): string {
   let out = node.head.text;
   for (const span of node.templateSpans) {
@@ -75,6 +109,16 @@ function resolveRules(options: ScanOptions): DeprecationRule[] {
   return rules;
 }
 
+function compileRulePatterns(rules: readonly DeprecationRule[]): Map<string, RegExp> {
+  const compiled = new Map<string, RegExp>();
+  for (const rule of rules) {
+    if (rule.kind === "string_pattern" && rule.pattern) {
+      compiled.set(rule.id, new RegExp(rule.pattern, "i"));
+    }
+  }
+  return compiled;
+}
+
 /**
  * Scans an in-memory TypeScript or JavaScript source string using the TypeScript AST parser.
  * Comments are excluded automatically because TypeScript does not emit them as AST nodes.
@@ -85,7 +129,8 @@ export function scanSourceText(
   options: ScanOptions = {},
 ): ScanFinding[] {
   const asOfDate = toIsoDate(options.asOfDate);
-  return scanFile(code, filePath, asOfDate, resolveRules(options));
+  const rules = resolveRules(options);
+  return scanFile(code, filePath, asOfDate, rules, compileRulePatterns(rules));
 }
 
 function scanFile(
@@ -93,6 +138,7 @@ function scanFile(
   filePath: string,
   asOfDate: string,
   rules: DeprecationRule[],
+  compiledPatterns: ReadonlyMap<string, RegExp>,
 ): ScanFinding[] {
   const sourceFile = ts.createSourceFile(filePath, code, ts.ScriptTarget.Latest, true);
 
@@ -138,6 +184,26 @@ function scanFile(
     });
   }
 
+  function checkApiVersion(propName: string, rawVal: string, node: ts.Node): void {
+    const val = rawVal.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(val)) {
+      return;
+    }
+    for (const rule of rules) {
+      if (
+        rule.kind === "api_version" &&
+        (rule.ignorePropertyCase
+          ? rule.propertyName?.toLowerCase() === propName.toLowerCase()
+          : rule.propertyName === propName) &&
+        (rule.versionEquals
+          ? val === rule.versionEquals
+          : !!rule.maxDeprecatedVersion && val <= rule.maxDeprecatedVersion)
+      ) {
+        addFinding(rule, node, `${propName}: "${val}"`);
+      }
+    }
+  }
+
   function matchLiteralValue(text: string, node: ts.Node): void {
     for (const rule of rules) {
       if (rule.kind === "model_id") {
@@ -145,11 +211,17 @@ function scanFile(
           addFinding(rule, node, text);
         }
       } else if (rule.kind === "string_pattern") {
-        const literal = rule.values?.find((val) => text.includes(val));
-        if (literal) {
-          addFinding(rule, node, literal);
-        } else if (rule.pattern) {
-          const match = new RegExp(rule.pattern, "i").exec(text);
+        let matchedValue = false;
+        if (rule.values) {
+          for (const val of rule.values) {
+            if (text.includes(val)) {
+              matchedValue = true;
+              addFinding(rule, node, val);
+            }
+          }
+        }
+        if (!matchedValue) {
+          const match = compiledPatterns.get(rule.id)?.exec(text);
           if (match) addFinding(rule, node, match[0]);
         }
       }
@@ -159,25 +231,10 @@ function scanFile(
   function visit(node: ts.Node): void {
     if (ts.isPropertyAssignment(node)) {
       const propName = getObjectPropertyName(node.name);
-      if (
-        propName &&
-        (ts.isStringLiteral(node.initializer) ||
-          ts.isNoSubstitutionTemplateLiteral(node.initializer))
-      ) {
-        const val = node.initializer.text.trim();
-        for (const rule of rules) {
-          if (
-            rule.kind === "api_version" &&
-            (rule.ignorePropertyCase
-              ? rule.propertyName?.toLowerCase() === propName.toLowerCase()
-              : rule.propertyName === propName) &&
-            /^\d{4}-\d{2}-\d{2}$/.test(val) &&
-            (rule.versionEquals
-              ? val === rule.versionEquals
-              : !!rule.maxDeprecatedVersion && val <= rule.maxDeprecatedVersion)
-          ) {
-            addFinding(rule, node, `${propName}: "${val}"`);
-          }
+      if (propName) {
+        const rawVal = unwrapStringLiteral(node.initializer);
+        if (rawVal !== null) {
+          checkApiVersion(propName, rawVal, node);
         }
       }
     }
@@ -193,10 +250,11 @@ function scanFile(
             (chain === rule.methodChain || chain.endsWith(`.${rule.methodChain}`))
           ) {
             for (const arg of node.arguments) {
-              if (!ts.isObjectLiteralExpression(arg)) {
+              const innerArg = unwrapExpression(arg);
+              if (!ts.isObjectLiteralExpression(innerArg)) {
                 continue;
               }
-              for (const prop of arg.properties) {
+              for (const prop of innerArg.properties) {
                 if (
                   (ts.isPropertyAssignment(prop) || ts.isShorthandPropertyAssignment(prop)) &&
                   getObjectPropertyName(prop.name) === rule.deprecatedArg
@@ -207,12 +265,35 @@ function scanFile(
             }
           } else if (
             rule.kind === "string_pattern" &&
-            rule.pattern &&
-            new RegExp(rule.pattern, "i").test(chain)
+            compiledPatterns.get(rule.id)?.test(chain)
           ) {
             addFinding(rule, node.expression, chain);
           }
         }
+      }
+
+      if (
+        ts.isPropertyAccessExpression(node.expression) &&
+        HEADER_SETTER_METHODS.has(node.expression.name.text) &&
+        node.arguments.length >= 2
+      ) {
+        const keyArg = unwrapStringLiteral(node.arguments[0]!);
+        const valArg = unwrapStringLiteral(node.arguments[1]!);
+        if (keyArg !== null && valArg !== null) {
+          checkApiVersion(keyArg, valArg, node);
+        }
+      }
+    }
+
+    if (
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      ts.isElementAccessExpression(node.left)
+    ) {
+      const keyArg = unwrapStringLiteral(node.left.argumentExpression);
+      const valArg = unwrapStringLiteral(node.right);
+      if (keyArg !== null && valArg !== null) {
+        checkApiVersion(keyArg, valArg, node);
       }
     }
 
@@ -236,16 +317,56 @@ function scanFile(
   return findings;
 }
 
-function collectSourceFiles(rootDir: string, extensions: Set<string>, out: string[]): void {
-  const entries = fs.readdirSync(rootDir, { withFileTypes: true });
+function normalizeIgnorePaths(ignorePaths?: string[]): string[] {
+  if (!ignorePaths) return [];
+  const normalized: string[] = [];
+  for (const raw of ignorePaths) {
+    const cleaned = raw
+      .trim()
+      .replaceAll("\\", "/")
+      .replace(/^(?:\.\/)+/, "")
+      .replace(/^\/+|\/+$/g, "");
+    if (cleaned) {
+      normalized.push(cleaned);
+    }
+  }
+  return normalized;
+}
+
+function isIgnoredPath(relPath: string, entryName: string, ignorePaths: readonly string[]): boolean {
+  for (const pattern of ignorePaths) {
+    if (pattern.includes("/")) {
+      if (relPath === pattern || relPath.startsWith(pattern + "/")) {
+        return true;
+      }
+    } else if (entryName === pattern || relPath === pattern || relPath.startsWith(pattern + "/")) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function collectSourceFiles(
+  currentDir: string,
+  rootDir: string,
+  extensions: Set<string>,
+  ignorePaths: readonly string[],
+  out: string[],
+): void {
+  const entries = fs.readdirSync(currentDir, { withFileTypes: true });
   for (const entry of entries) {
+    const fullPath = path.join(currentDir, entry.name);
+    const relPath = path.relative(rootDir, fullPath).replaceAll("\\", "/");
     if (entry.isDirectory()) {
-      if (!IGNORED_DIRS.has(entry.name)) {
-        collectSourceFiles(path.join(rootDir, entry.name), extensions, out);
+      if (!IGNORED_DIRS.has(entry.name) && !isIgnoredPath(relPath, entry.name, ignorePaths)) {
+        collectSourceFiles(fullPath, rootDir, extensions, ignorePaths, out);
       }
     } else if (entry.isFile()) {
-      if (extensions.has(path.extname(entry.name).toLowerCase())) {
-        out.push(path.join(rootDir, entry.name));
+      if (
+        extensions.has(path.extname(entry.name).toLowerCase()) &&
+        !isIgnoredPath(relPath, entry.name, ignorePaths)
+      ) {
+        out.push(fullPath);
       }
     }
   }
@@ -258,6 +379,8 @@ export function scanDirectory(rootDir: string, options: ScanOptions = {}): ScanR
   const resolvedRoot = path.resolve(rootDir);
   const asOfDate = toIsoDate(options.asOfDate);
   const rules = resolveRules(options);
+  const compiledPatterns = compileRulePatterns(rules);
+  const ignorePaths = normalizeIgnorePaths(options.ignorePaths);
   const extensions = options.extensions
     ? new Set(options.extensions.map((ext) => (ext.startsWith(".") ? ext : `.${ext}`)))
     : DEFAULT_EXTENSIONS;
@@ -269,7 +392,7 @@ export function scanDirectory(rootDir: string, options: ScanOptions = {}): ScanR
       throw Error("Unsupported source extension");
     files.push(resolvedRoot);
   } else {
-    collectSourceFiles(resolvedRoot, extensions, files);
+    collectSourceFiles(resolvedRoot, resolvedRoot, extensions, ignorePaths, files);
   }
   files.sort();
 
@@ -283,7 +406,7 @@ export function scanDirectory(rootDir: string, options: ScanOptions = {}): ScanR
     } catch {
       throw Error("Invalid UTF-8 encoding in " + relPath);
     }
-    findings.push(...scanFile(code, relPath, asOfDate, rules));
+    findings.push(...scanFile(code, relPath, asOfDate, rules, compiledPatterns));
   }
 
   const countsByUrgency: Record<UrgencyLevel, number> = {

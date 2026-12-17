@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { realpathSync } from "node:fs";
 import {
+  PACKAGE_VERSION,
   exceedsFailThreshold,
   formatJsonReport,
   formatSarifReport,
@@ -23,6 +24,8 @@ export interface ParsedCliArgs {
   registryOnly: boolean;
   baselinePath?: string;
   outputPath?: string;
+  updateBaseline: boolean;
+  ignorePaths: string[];
   asOfDate: string | undefined;
   listRules: boolean;
   examples: boolean;
@@ -52,7 +55,9 @@ Options:
   --fail-on <expired|critical|soon|any|none>
                                        Exit 1 if findings match threshold (default: any)
   --write-baseline <file.json>         Save current findings to a new file and exit 0
+  --update-baseline <file.json>        Atomically write or update baseline file and exit 0
   --baseline <file.json>               Report only new and escalated findings
+  --ignore <path>                      Skip directory or relative path prefix (repeatable)
   --registry <file.json>               Append custom JSON DeprecationRule[] definitions
   --registry-only <file.json>          Use only your reviewed rules (no examples)
   --as-of <YYYY-MM-DD>                 Evaluate sunset proximity as of date (default: today)
@@ -72,6 +77,8 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
   let registryOnly = false;
   let baselinePath: string | undefined;
   let outputPath: string | undefined;
+  let updateBaseline = false;
+  const ignorePaths: string[] = [];
   let asOfDate: string | undefined;
   let listRules = false;
   let examples = false;
@@ -104,14 +111,30 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
       listRules = true;
       continue;
     }
-    if (/^--(?:write-)?baseline(?:=|$)/.test(arg)) {
+    if (/^--(?:(?:write|update)-)?baseline(?:=|$)/.test(arg)) {
       if (baselinePath || outputPath) throw new Error("Choose one baseline option");
       const [value, next] = arg.includes("=")
         ? ([arg.slice(arg.indexOf("=") + 1), i] as const)
         : takeValue(arg, i);
       if (!value) throw new Error("Missing baseline path");
-      if (arg.startsWith("--write-")) outputPath = value;
-      else baselinePath = value;
+      if (arg.startsWith("--write-")) {
+        outputPath = value;
+        updateBaseline = false;
+      } else if (arg.startsWith("--update-")) {
+        outputPath = value;
+        updateBaseline = true;
+      } else {
+        baselinePath = value;
+      }
+      i = next;
+      continue;
+    }
+    if (arg === "--ignore" || arg.startsWith("--ignore=")) {
+      const [value, next] = arg.includes("=")
+        ? ([arg.slice(9), i] as const)
+        : takeValue(arg, i);
+      if (!value.trim()) throw new Error("Missing ignore path");
+      ignorePaths.push(value);
       i = next;
       continue;
     }
@@ -186,6 +209,8 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
     registryOnly,
     baselinePath,
     outputPath,
+    updateBaseline,
+    ignorePaths,
     asOfDate,
     listRules,
     examples,
@@ -201,7 +226,7 @@ export function runCli(argv: string[]): number {
     return 0;
   }
   if (parsed.version) {
-    console.log("sunsetscan 0.1.0");
+    console.log(`sunsetscan ${PACKAGE_VERSION}`);
     return 0;
   }
   let extraRules: DeprecationRule[] = [];
@@ -232,14 +257,33 @@ export function runCli(argv: string[]): number {
       }
     return 0;
   }
-  const full = scanDirectory(parsed.targetDir, { asOfDate: parsed.asOfDate, rulesOverride: rules });
+  const full = scanDirectory(parsed.targetDir, {
+    asOfDate: parsed.asOfDate,
+    rulesOverride: rules,
+    ignorePaths: parsed.ignorePaths,
+  });
 
   if (!full.filesScanned) throw new Error("No supported source files found");
   if (parsed.outputPath) {
-    fs.writeFileSync(parsed.outputPath, JSON.stringify(createBaseline(full), null, 2) + "\n", {
-      flag: "wx",
-    });
-    console.log(`Saved ${full.findings.length} finding(s) to ${parsed.outputPath}`);
+    const payload = JSON.stringify(createBaseline(full), null, 2) + "\n";
+    if (parsed.updateBaseline) {
+      const resolvedOut = path.resolve(parsed.outputPath);
+      const tmpPath = path.join(
+        path.dirname(resolvedOut),
+        `.sunsetscan-baseline.${process.pid}.${Date.now()}.tmp`,
+      );
+      try {
+        fs.writeFileSync(tmpPath, payload, { flag: "wx" });
+        fs.renameSync(tmpPath, resolvedOut);
+      } catch (err) {
+        if (fs.existsSync(tmpPath)) fs.rmSync(tmpPath, { force: true });
+        throw err;
+      }
+      console.log(`Updated ${full.findings.length} finding(s) in ${parsed.outputPath}`);
+    } else {
+      fs.writeFileSync(parsed.outputPath, payload, { flag: "wx" });
+      console.log(`Saved ${full.findings.length} finding(s) to ${parsed.outputPath}`);
+    }
     return 0;
   }
   const report = parsed.baselinePath

@@ -147,3 +147,17 @@ test("a team registry can replace the bundled examples without silently disablin
   writeFileSync(registry, "[]");
   assert.equal(scan("--registry-only", registry).status, 2);
 });
+
+test("--update-baseline creates and atomically overwrites baselines while staying exclusive with other baseline flags", (t) => {
+  const { baseline, source, scan } = fixture(t);
+  const target = baseline + ".managed";
+  assert.equal(scan("--update-baseline", target).status, 0);
+  writeFileSync(source, 'const first = "gpt-4-0314";\nconst second = "gpt-4o";');
+  const updated = scan("--update-baseline", target);
+  assert.equal(updated.status, 0);
+  assert.match(updated.stdout, /Updated 2 finding\(s\)/);
+  assert.equal(scan("--baseline", target, "--format=json").status, 0);
+  assert.equal(scan("--update-baseline", target, "--baseline", target).status, 2);
+  assert.equal(scan("--update-baseline", target, "--write-baseline", baseline).status, 2);
+  assert.equal(scan("--write-baseline", target).status, 2);
+});

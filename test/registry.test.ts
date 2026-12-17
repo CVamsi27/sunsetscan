@@ -66,3 +66,50 @@ test("dated Shopify paths include a source in every report and omit unrelated UR
     assert.match(result, /2026-12-15/);
   }
 });
+
+test("Google Gemini model deprecations match exact shutdown dates and SARIF exposes tool.driver.rules", () => {
+  const code = 'const g=["gemini-1.5-pro-001", "gemini-1.5-flash-002", "gemini-2.0-flash", "gemini-2.5-flash"];';
+  const findings = scan(code);
+  assert.deepEqual(
+    findings.map((f) => [f.provider, f.matchedText, f.sunsetDate, f.urgency]),
+    [
+      ["google", "gemini-1.5-pro-001", "2025-05-24", "expired"],
+      ["google", "gemini-1.5-flash-002", "2025-09-24", "expired"],
+      ["google", "gemini-2.0-flash", "2026-06-01", "expired"],
+    ],
+  );
+  assert.match(findings[0]?.referenceUrl ?? "", /ai\.google\.dev\/gemini-api\/docs\/deprecations/);
+
+  const sarif = JSON.parse(
+    formatSarifReport({
+      findings: [...findings, findings[0]!],
+      asOfDate: "2026-12-17",
+      filesScanned: 1,
+      rulesApplied: 3,
+      rootDir: ".",
+      countsByUrgency: { expired: 4, critical: 0, soon: 0, upcoming: 0 },
+    }),
+  ) as {
+    runs: Array<{
+      tool: {
+        driver: {
+          version: string;
+          rules: Array<{
+            id: string;
+            shortDescription: { text: string };
+            helpUri?: string;
+            help: { text: string };
+            properties: { tags: string[] };
+          }>;
+        };
+      };
+    }>;
+  };
+  const driver = sarif.runs[0]!.tool.driver;
+  assert.equal(driver.version, "0.2.0");
+  assert.equal(driver.rules.length, 3);
+  assert.ok(driver.rules[0]!.shortDescription.text.length > 0);
+  assert.match(driver.rules[0]!.helpUri ?? "", /ai\.google\.dev\/gemini-api\/docs\/deprecations/);
+  assert.ok(driver.rules[0]!.help.text.length > 0);
+  assert.ok(driver.rules[0]!.properties.tags.includes("google"));
+});

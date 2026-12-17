@@ -49,14 +49,17 @@ try {
   ]);
   const bin = join(dir, "node_modules/.bin/sunset-scan");
   const aliasBin = join(dir, "node_modules/.bin/sunsetscan");
-  assert.equal(run(aliasBin, ["--version"]).trim(), "sunsetscan 0.1.0");
+  assert.equal(run(aliasBin, ["--version"]).trim(), "sunsetscan 0.2.0");
   const source =
     'import { scanSourceText } from "@veillelabs/sunsetscan"; const rows=scanSourceText(\'const model="gpt-4-0314";\',"file.ts"); if (rows.length!==1) throw Error("missing finding");';
   writeFileSync(join(dir, "client.ts"), 'const m="gpt-4-0314";');
-  const report = run(bin, ["client.ts", "--format", "json", "--as-of", "2026-12-15"], 1);
+  writeFileSync(join(dir, "ignored-fixture.ts"), 'const m="gemini-1.5-pro-001";');
+  const report = run(bin, [".", "--ignore", "ignored-fixture.ts", "--format", "json", "--as-of", "2026-12-15"], 1);
+  assert.equal(JSON.parse(report).findings.length, 1);
   assert.equal(JSON.parse(report).findings[0].urgency, "expired");
   run(bin, ["client.ts", "--write-baseline", "baseline.json"]);
   run(bin, ["client.ts", "--baseline", "baseline.json"]);
+  run(bin, ["client.ts", "--update-baseline", "baseline.json"]);
   run(bin, ["absent.ts"], 2);
   writeFileSync(join(dir, "consumer.mts"), source);
   run(process.execPath, [

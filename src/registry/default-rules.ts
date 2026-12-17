@@ -2,16 +2,17 @@ import type { DeprecationRule } from "../types.ts";
 
 // Snapshot of provider notices. Keep groups separate when shutdown dates differ.
 // Do not convert tentative minimum support periods into retirement dates.
-export const REVIEWED_ON = "2026-12-15";
+export const REVIEWED_ON = "2026-12-17";
 const references = {
   openai: "https://developers.openai.com/api/docs/deprecations",
   anthropic: "https://platform.claude.com/docs/en/about-claude/model-deprecations",
+  google: "https://ai.google.dev/gemini-api/docs/deprecations",
   shopify: "https://shopify.dev/docs/api/usage/versioning",
   github: "https://docs.github.com/en/rest/about-the-rest-api/api-versions",
 };
 
 function models(
-  provider: "openai" | "anthropic",
+  provider: "openai" | "anthropic" | "google",
   sunsetDate: string,
   values: string[],
   id = provider + "-models-" + sunsetDate,
@@ -99,6 +100,14 @@ export const DEFAULT_RULES: readonly DeprecationRule[] = [
   models("anthropic", "2026-08-05", ["claude-opus-4-1-20250805"]),
   models("anthropic", "2026-11-30", ["claude-sonnet-4-5-20250929"]),
   models("anthropic", "2027-01-22", ["claude-opus-4-5-20251101"]),
+  models("google", "2025-05-24", ["gemini-1.5-pro-001", "gemini-1.5-flash-001"]),
+  models("google", "2025-09-24", ["gemini-1.5-pro-002", "gemini-1.5-flash-002"]),
+  models("google", "2026-06-01", [
+    "gemini-2.0-flash",
+    "gemini-2.0-flash-001",
+    "gemini-2.0-flash-lite",
+    "gemini-2.0-flash-lite-001",
+  ]),
   shopify("2025-04", "2026-04-16"),
   shopify("2025-07", "2026-07-16"),
   shopify("2025-10", "2026-10-16"),

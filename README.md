@@ -19,7 +19,15 @@ npx @veillelabs/sunsetscan . --format sarif --fail-on critical > sunsetscan.sari
 npm install -D @veillelabs/sunsetscan
 ```
 
-For GitHub Code Scanning alerts in CI, copy [examples/github-actions-sarif.yml](examples/github-actions-sarif.yml) into `.github/workflows/`.
+For GitHub Code Scanning alerts in CI, use the reusable composite action or copy [examples/github-actions-sarif.yml](examples/github-actions-sarif.yml) into `.github/workflows/`.
+
+```yaml
+- uses: CVamsi27/sunsetscan@v0.2.0
+  with:
+    path: .
+    fail-on: critical
+    upload-sarif: "true"
+```
 
 ## Production
 
@@ -36,9 +44,9 @@ node src/cli.ts /path/to/repo --format text
 node src/cli.ts /path/to/repo --format sarif --fail-on critical
 ```
 
-## Coverage reviewed on 2026-12-15
+## Coverage reviewed on 2026-12-17
 
-The default registry includes selected exact model IDs from [OpenAI](https://developers.openai.com/api/docs/deprecations) and [Anthropic](https://platform.claude.com/docs/en/about-claude/model-deprecations), [Shopify Admin versions](https://shopify.dev/docs/api/usage/versioning) from 2025-04 to 2026-10 and the [GitHub REST version header](https://docs.github.com/en/rest/about-the-rest-api/api-versions). Each default finding carries the source URL and review date. Run `node src/cli.ts --list-rules --format json` to inspect the exact identifiers and dates.
+The default registry includes selected exact model IDs from [OpenAI](https://developers.openai.com/api/docs/deprecations), [Anthropic](https://platform.claude.com/docs/en/about-claude/model-deprecations), and [Google Gemini](https://ai.google.dev/gemini-api/docs/deprecations), [Shopify Admin versions](https://shopify.dev/docs/api/usage/versioning) from 2025-04 to 2026-10 and the [GitHub REST version header](https://docs.github.com/en/rest/about-the-rest-api/api-versions). Each default finding carries the source URL and review date. Run `node src/cli.ts --list-rules --format json` to inspect the exact identifiers and dates.
 
 - The registry runs offline. It covers the listed direct APIs. Cloud resellers, aliases and private deployments can use different schedules.
 - The scanner compares UTC calendar dates. Shopify support ends at 15:00 UTC on its listed day and unsupported requests may move to a different version. The urgency label changes at the start of that day.
@@ -47,7 +55,7 @@ The default registry includes selected exact model IDs from [OpenAI](https://dev
 
 ## Scan limits
 
-Directory scans cover `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs` and `.cjs`. They skip symlink entries and directories named `node_modules`, `.git`, `dist`, `build`, `coverage` and `.next`. A directly supplied unsupported file, invalid UTF-8 or a TypeScript parser error stops the CLI with exit 2. A directory without supported files also stops the CLI. Syntax checks do not perform type checking.
+Directory scans cover `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs` and `.cjs`. They skip symlink entries and directories named `node_modules`, `.git`, `dist`, `build`, `coverage`, `.next`, `.nuxt`, `.svelte-kit`, `.turbo`, `out` and `.vercel`. Pass repeatable `--ignore <path>` flags (or `ignorePaths` in `ScanOptions`) to skip additional directories, files, or relative path prefixes. `api_version` rules inspect object properties (including `as const` / `satisfies` assertions), `headers.set` / `headers.append` / `setHeader` calls, and bracket assignments (`headers["X-GitHub-Api-Version"] = "..."`). A directly supplied unsupported file, invalid UTF-8 or a TypeScript parser error stops the CLI with exit 2. A directory without supported files also stops the CLI. Syntax checks do not perform type checking.
 
 Custom string rules include only the matched part of a literal in reports. Review existing baselines after upgrading because this changes some fingerprints. A broad regex can still include sensitive text. Keep reports private.
 
@@ -62,6 +70,8 @@ node src/cli.ts ./src --registry-only team-rules.json --write-baseline sunset.js
 # Compare on each change and on a schedule
 node src/cli.ts ./src --registry-only team-rules.json --baseline sunset.json --fail-on critical
 node src/cli.ts ./src --registry-only team-rules.json --baseline sunset.json --format sarif --fail-on none > results.sarif
+# Refresh an existing baseline atomically after reviewed cleanup
+node src/cli.ts ./src --registry-only team-rules.json --update-baseline sunset.json
 ```
 
 Example `team-rules.json` for an internal migration
@@ -82,7 +92,7 @@ Example `team-rules.json` for an internal migration
 
 Use `--registry` to append trusted rules or `--registry-only` to replace the defaults. Patterns execute as JavaScript regular expressions, so review them before use. Rule IDs must be unique. `--as-of YYYY-MM-DD` sets the evaluation day in UTC.
 
-A baseline stores SHA-256 hashes of relative paths, rule IDs, deadlines and matched text together with counts and urgency. Blank lines and shifts within a file do not reopen issues. New occurrences, changed deadlines and higher urgency do. A rename counts as a removal and an addition. Review resolved counts before replacing a baseline with a newly generated file. The command refuses to overwrite an existing file. Keep full reports private because they can include source text.
+A baseline stores SHA-256 hashes of relative paths, rule IDs, deadlines and matched text together with counts and urgency. Blank lines and shifts within a file do not reopen issues. New occurrences, changed deadlines and higher urgency do. A rename counts as a removal and an addition. Review resolved counts before replacing a baseline with `--update-baseline` (which writes atomically via a temporary file); `--write-baseline` refuses to overwrite an existing file. SARIF 2.1.0 output includes deduplicated `tool.driver.rules` metadata (`shortDescription`, `helpUri`, `help.text`, and `properties.tags`) without leaking source literals. Keep full reports private because findings can include matched source literals.
 
 JSON includes baseline counts for added, escalated, unchanged and resolved findings. Text, JSON, SARIF and exit thresholds operate on new and escalated findings. Critical includes the next 30 days, soon includes the next 90, and expired includes today. Exit 0 means no threshold hit, 1 means findings met the threshold, and 2 means invalid input or a failed scan. Writing a baseline returns 0 on success.
 
