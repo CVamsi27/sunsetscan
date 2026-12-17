@@ -28,6 +28,7 @@ jobs:
       - name: Run SunsetScan
         id: scan
         run: |
+          # Omit --baseline on your first run until .sunsetscan-baseline.json is generated and committed.
           npx --yes sunsetscan@0.1.0 . \
             --format sarif \
             --baseline .sunsetscan-baseline.json \
