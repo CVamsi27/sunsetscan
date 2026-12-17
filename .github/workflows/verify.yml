@@ -23,7 +23,7 @@ jobs:
           package-manager-cache: false
       - run: npm ci --ignore-scripts
       - run: npm run verify
-      - name: Validate SARIF output and example workflow
+      - name: Validate SARIF output and workflows
         run: |
           node dist/lib/cli.js . --format sarif --fail-on none > sunsetscan.sarif
           node --input-type=module -e '
@@ -32,7 +32,21 @@ jobs:
             const sarif = JSON.parse(readFileSync("sunsetscan.sarif", "utf8"));
             assert.equal(sarif.version, "2.1.0");
             assert.equal(Array.isArray(sarif.runs), true);
+            const run = sarif.runs[0];
+            assert.equal(run.tool.driver.version, "0.2.0");
+            assert.equal(Array.isArray(run.tool.driver.rules), true);
+            assert.ok(run.tool.driver.rules.length > 0);
+            const ruleIds = new Set(run.tool.driver.rules.map((r) => r.id));
+            for (const res of run.results) {
+              assert.ok(ruleIds.has(res.ruleId), `Missing driver rule for ${res.ruleId}`);
+            }
             const wf = readFileSync("examples/github-actions-sarif.yml", "utf8");
             assert.match(wf, /github\/codeql-action\/upload-sarif@[0-9a-f]{40}/);
+            const actionYml = readFileSync("action.yml", "utf8");
+            assert.match(actionYml, /actions\/setup-node@[0-9a-f]{40}/);
+            assert.match(actionYml, /github\/codeql-action\/upload-sarif@[0-9a-f]{40}/);
+            const releaseWf = readFileSync(".github/workflows/release.yml", "utf8");
+            assert.match(releaseWf, /actions\/checkout@[0-9a-f]{40}/);
+            assert.match(releaseWf, /actions\/setup-node@[0-9a-f]{40}/);
           '
-          ruby -ryaml -e 'YAML.load_file("examples/github-actions-sarif.yml")'
+          ruby -ryaml -e '["examples/github-actions-sarif.yml", "action.yml", ".github/workflows/release.yml"].each { |f| YAML.load_file(f) }'

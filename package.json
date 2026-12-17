@@ -1,6 +1,6 @@
 {
   "name": "@veillelabs/sunsetscan",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "MIT",
   "description": "AST scanner and CI baseline for JavaScript and TypeScript API sunsets and model retirements.",
   "repository": {

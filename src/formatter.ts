@@ -1,4 +1,21 @@
-import type { FailThreshold, ScanFinding, ScanReport } from "./types.ts";
+import type { FailThreshold, RuleMatchKind, ScanFinding, ScanReport } from "./types.ts";
+
+export const PACKAGE_VERSION = "0.2.0";
+
+interface SarifReportingDescriptor {
+  id: string;
+  shortDescription: { text: string };
+  helpUri?: string;
+  help: { text: string };
+  defaultConfiguration: { level: "error" | "warning" | "note" };
+  properties: {
+    provider: string;
+    kind: RuleMatchKind;
+    sunsetDate: string;
+    reviewedOn?: string;
+    tags: string[];
+  };
+}
 
 export function formatTextReport(report: ScanReport): string {
   const lines: string[] = [
@@ -55,6 +72,33 @@ function mapUrgencyToSarifLevel(urgency: ScanFinding["urgency"]): "error" | "war
 }
 
 export function formatSarifReport(report: ScanReport): string {
+  const ruleMap = new Map<string, SarifReportingDescriptor>();
+  for (const f of report.findings) {
+    if (ruleMap.has(f.ruleId)) {
+      continue;
+    }
+    const properties: SarifReportingDescriptor["properties"] = {
+      provider: f.provider,
+      kind: f.kind,
+      sunsetDate: f.sunsetDate,
+      tags: ["api-deprecation", f.provider, f.kind],
+    };
+    if (f.reviewedOn) {
+      properties.reviewedOn = f.reviewedOn;
+    }
+    const descriptor: SarifReportingDescriptor = {
+      id: f.ruleId,
+      shortDescription: { text: f.message },
+      help: { text: f.replacement },
+      defaultConfiguration: { level: mapUrgencyToSarifLevel(f.urgency) },
+      properties,
+    };
+    if (f.referenceUrl) {
+      descriptor.helpUri = f.referenceUrl;
+    }
+    ruleMap.set(f.ruleId, descriptor);
+  }
+
   const sarif = {
     $schema: "https://json.schemastore.org/sarif-2.1.0.json",
     version: "2.1.0",
@@ -63,10 +107,14 @@ export function formatSarifReport(report: ScanReport): string {
         tool: {
           driver: {
             name: "SunsetScan",
-            version: "0.1.0",
+            version: PACKAGE_VERSION,
+            informationUri: "https://github.com/CVamsi27/sunsetscan",
+            rules: Array.from(ruleMap.values()),
           },
         },
-        properties: report.baseline ? { baseline: report.baseline } : undefined,
+        properties: report.baseline
+          ? { asOfDate: report.asOfDate, baseline: report.baseline }
+          : { asOfDate: report.asOfDate },
         results: report.findings.map((f) => ({
           ruleId: f.ruleId,
           properties: {

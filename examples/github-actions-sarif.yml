@@ -29,7 +29,7 @@ jobs:
         id: scan
         run: |
           # Omit --baseline on your first run until .sunsetscan-baseline.json is generated and committed.
-          npx --yes @veillelabs/sunsetscan@0.1.0 . \
+          npx --yes @veillelabs/sunsetscan@0.2.0 . \
             --format sarif \
             --baseline .sunsetscan-baseline.json \
             --fail-on critical > sunsetscan.sarif

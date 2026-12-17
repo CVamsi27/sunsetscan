@@ -87,9 +87,17 @@ test("CLI supports custom --registry, JSON/SARIF output, and --fail-on exit code
 
   const sarif = JSON.parse(formatSarifReport(report)) as {
     version: string;
-    runs: Array<{ results: Array<{ ruleId: string }> }>;
+    runs: Array<{
+      tool: { driver: { version: string; rules: Array<{ id: string; helpUri?: string }> } };
+      results: Array<{ ruleId: string }>;
+    }>;
   };
   assert.equal(sarif.version, "2.1.0");
+  assert.equal(sarif.runs[0]?.tool.driver.version, "0.2.0");
+  assert.deepEqual(
+    sarif.runs[0]?.tool.driver.rules.map((r) => r.id),
+    ["internal-v1-old", "openai-models-2024-01-04"],
+  );
   assert.equal(sarif.runs[0]?.results.length, 2);
 
   const cliPath = path.resolve(import.meta.dirname, "../src/cli.ts");
@@ -127,5 +135,72 @@ test("CLI supports custom --registry, JSON/SARIF output, and --fail-on exit code
   assert.equal(exitedNonZero, true);
 
   const versionOut = execFileSync(cliPath, ["--version"], { encoding: "utf8" });
-  assert.equal(versionOut.trim(), "sunsetscan 0.1.0");
+  assert.equal(versionOut.trim(), "sunsetscan 0.2.0");
+});
+
+test("scanSourceText matches multiple string_pattern values and api_version with type assertions, header setters, and bracket writes", () => {
+  const code = [
+    'const ghObj = { "X-GitHub-Api-Version": "2022-11-28" as const };',
+    'const ghParen = { "X-GitHub-Api-Version": ("2022-11-28") };',
+    'const headers = new Headers();',
+    'headers.set("X-GitHub-Api-Version", "2022-11-28" as const);',
+    'req.setHeader("x-github-api-version", "2022-11-28");',
+    'headers["X-GitHub-Api-Version"] = "2022-11-28";',
+    'const multi = "alpha-v1 and beta-v1 in one string";',
+  ].join("\n");
+
+  const findings = scanSourceText(code, "src/headers.ts", {
+    asOfDate: "2026-12-17",
+    extraRules: [
+      {
+        id: "multi-val-rule",
+        provider: "internal",
+        kind: "string_pattern",
+        values: ["alpha-v1", "beta-v1"],
+        sunsetDate: "2027-03-01",
+        replacement: "Migrate to v2",
+        message: "Multiple deprecated paths",
+      },
+    ],
+  });
+
+  const ghLines = findings.filter((f) => f.ruleId === "github-rest-2022-11-28").map((f) => f.line);
+  assert.deepEqual(ghLines, [1, 2, 4, 5, 6]);
+  const multiMatches = findings
+    .filter((f) => f.ruleId === "multi-val-rule")
+    .map((f) => f.matchedText);
+  assert.deepEqual(multiMatches, ["alpha-v1", "beta-v1"]);
+});
+
+test("scanDirectory and CLI skip expanded default dirs and repeatable --ignore paths", (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "sunsetscan-ignore-"));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  fs.mkdirSync(path.join(tmpDir, "src"), { recursive: true });
+  fs.mkdirSync(path.join(tmpDir, ".turbo"), { recursive: true });
+  fs.mkdirSync(path.join(tmpDir, ".svelte-kit"), { recursive: true });
+  fs.mkdirSync(path.join(tmpDir, "test", "fixtures"), { recursive: true });
+  fs.writeFileSync(path.join(tmpDir, "src", "app.ts"), 'export const m = "gpt-4o";\n');
+  fs.writeFileSync(path.join(tmpDir, "src", "skip-me.ts"), 'export const m = "gpt-4-0314";\n');
+  fs.writeFileSync(path.join(tmpDir, ".turbo", "gen.ts"), 'export const m = "gpt-4-0314";\n');
+  fs.writeFileSync(path.join(tmpDir, ".svelte-kit", "types.ts"), 'export const m = "gpt-4-0314";\n');
+  fs.writeFileSync(path.join(tmpDir, "test", "fixtures", "bad.ts"), 'export const m = "gemini-1.5-pro-001";\n');
+
+  const report = scanDirectory(tmpDir, {
+    asOfDate: "2026-12-17",
+    ignorePaths: ["./test/fixtures/", "src/skip-me.ts"],
+  });
+  assert.equal(report.filesScanned, 1);
+  assert.equal(report.findings.length, 1);
+  assert.equal(report.findings[0]?.filePath, path.join("src", "app.ts"));
+
+  const cliPath = path.resolve(import.meta.dirname, "../src/cli.ts");
+  const cliOut = execFileSync(
+    cliPath,
+    [tmpDir, "--ignore", "test/fixtures", "--ignore=src/skip-me.ts", "--format=json", "--fail-on=none", "--as-of=2026-12-17"],
+    { encoding: "utf8" },
+  );
+  const parsed = JSON.parse(cliOut) as { filesScanned: number; findings: Array<{ filePath: string }> };
+  assert.equal(parsed.filesScanned, 1);
+  assert.equal(parsed.findings.length, 1);
 });

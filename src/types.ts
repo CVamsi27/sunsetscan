@@ -37,6 +37,8 @@ export interface ScanOptions {
   extraRules?: DeprecationRule[];
   rulesOverride?: DeprecationRule[];
   extensions?: string[];
+  /** Relative path prefixes or directory/file names to skip during directory scans. */
+  ignorePaths?: string[];
 }
 
 export interface ScanFinding {

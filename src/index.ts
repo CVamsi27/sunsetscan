@@ -1,5 +1,6 @@
 export { compareBaseline, createBaseline, type Baseline } from "./baseline.ts";
 export {
+  PACKAGE_VERSION,
   exceedsFailThreshold,
   formatJsonReport,
   formatSarifReport,

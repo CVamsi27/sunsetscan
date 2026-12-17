@@ -1,0 +1,151 @@
+name: SunsetScan
+description: Scan JavaScript and TypeScript codebases for deprecated third-party API versions, retired AI model IDs, and legacy SDK calls.
+branding:
+  icon: alert-triangle
+  color: orange
+
+inputs:
+  path:
+    description: Target file or directory to scan.
+    required: false
+    default: "."
+  format:
+    description: Report format (text, json, or sarif). Forced to sarif when upload-sarif is true.
+    required: false
+    default: text
+  fail-on:
+    description: Urgency threshold for non-zero exit (expired, critical, soon, any, none).
+    required: false
+    default: critical
+  baseline:
+    description: Path to a SunsetScan baseline JSON file for incremental adoption.
+    required: false
+    default: ""
+  registry:
+    description: Path to custom JSON DeprecationRule[] appended to default rules.
+    required: false
+    default: ""
+  registry-only:
+    description: Path to custom JSON DeprecationRule[] replacing default rules.
+    required: false
+    default: ""
+  ignore:
+    description: Directory names or relative path prefixes to skip (newline- or comma-separated).
+    required: false
+    default: ""
+  as-of:
+    description: Evaluation calendar date in YYYY-MM-DD (UTC).
+    required: false
+    default: ""
+  upload-sarif:
+    description: Generate SARIF 2.1.0 output and upload alerts to GitHub Code Scanning.
+    required: false
+    default: "false"
+  sarif-file:
+    description: Output path for the SARIF report when upload-sarif is true.
+    required: false
+    default: sunsetscan.sarif
+  sarif-category:
+    description: Category label used when uploading SARIF alerts.
+    required: false
+    default: sunsetscan
+  version:
+    description: "@veillelabs/sunsetscan npm package version to execute."
+    required: false
+    default: "0.2.0"
+  node-version:
+    description: Node.js version to provision if not already configured.
+    required: false
+    default: "24"
+
+outputs:
+  exit-code:
+    description: Exit code returned by SunsetScan (0 clean, 1 threshold met, 2 error).
+    value: ${{ steps.scan.outputs.exit-code }}
+  sarif-file:
+    description: Path to the written SARIF file when upload-sarif is true.
+    value: ${{ steps.scan.outputs.sarif-file }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+      with:
+        node-version: ${{ inputs.node-version }}
+        package-manager-cache: false
+
+    - name: Run SunsetScan
+      id: scan
+      shell: bash
+      env:
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_FORMAT: ${{ inputs.format }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_BASELINE: ${{ inputs.baseline }}
+        INPUT_REGISTRY: ${{ inputs.registry }}
+        INPUT_REGISTRY_ONLY: ${{ inputs.registry-only }}
+        INPUT_IGNORE: ${{ inputs.ignore }}
+        INPUT_AS_OF: ${{ inputs.as-of }}
+        INPUT_UPLOAD_SARIF: ${{ inputs.upload-sarif }}
+        INPUT_SARIF_FILE: ${{ inputs.sarif-file }}
+        INPUT_VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        args=("$INPUT_PATH" "--fail-on" "$INPUT_FAIL_ON")
+        if [ "$INPUT_UPLOAD_SARIF" = "true" ]; then
+          args+=("--format" "sarif")
+        else
+          args+=("--format" "$INPUT_FORMAT")
+        fi
+        if [ -n "$INPUT_BASELINE" ]; then
+          args+=("--baseline" "$INPUT_BASELINE")
+        fi
+        if [ -n "$INPUT_REGISTRY" ]; then
+          args+=("--registry" "$INPUT_REGISTRY")
+        fi
+        if [ -n "$INPUT_REGISTRY_ONLY" ]; then
+          args+=("--registry-only" "$INPUT_REGISTRY_ONLY")
+        fi
+        if [ -n "$INPUT_AS_OF" ]; then
+          args+=("--as-of" "$INPUT_AS_OF")
+        fi
+        if [ -n "$INPUT_IGNORE" ]; then
+          while IFS= read -r item; do
+            item="${item#"${item%%[![:space:]]*}"}"
+            item="${item%"${item##*[![:space:]]}"}"
+            if [ -n "$item" ]; then
+              args+=("--ignore" "$item")
+            fi
+          done < <(printf '%s\n' "$INPUT_IGNORE" | tr ',' '\n')
+        fi
+
+        set +e
+        if [ "$INPUT_UPLOAD_SARIF" = "true" ]; then
+          npx --yes "@veillelabs/sunsetscan@${INPUT_VERSION}" "${args[@]}" > "$INPUT_SARIF_FILE"
+          exit_code=$?
+        else
+          npx --yes "@veillelabs/sunsetscan@${INPUT_VERSION}" "${args[@]}"
+          exit_code=$?
+        fi
+        set -e
+
+        printf 'exit-code=%s\n' "$exit_code" >> "$GITHUB_OUTPUT"
+        if [ "$INPUT_UPLOAD_SARIF" = "true" ] && [ "$exit_code" -ne 2 ]; then
+          printf 'sarif-file=%s\n' "$INPUT_SARIF_FILE" >> "$GITHUB_OUTPUT"
+        else
+          printf 'sarif-file=\n' >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Upload SARIF to GitHub Code Scanning
+      if: ${{ !cancelled() && inputs.upload-sarif == 'true' && steps.scan.outputs.exit-code != '2' && hashFiles(inputs.sarif-file) != '' }}
+      uses: github/codeql-action/upload-sarif@107d1bed955603d0450c957e04541fd3660ec063 # v3
+      with:
+        sarif_file: ${{ inputs.sarif-file }}
+        category: ${{ inputs.sarif-category }}
+
+    - name: Propagate scan exit code
+      if: ${{ !cancelled() }}
+      shell: bash
+      env:
+        SCAN_EXIT_CODE: ${{ steps.scan.outputs.exit-code }}
+      run: exit "${SCAN_EXIT_CODE:-0}"
