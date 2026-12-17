@@ -1,5 +1,5 @@
 {
-  "name": "sunsetscan",
+  "name": "@veillelabs/sunsetscan",
   "version": "0.1.0",
   "license": "MIT",
   "description": "AST scanner and CI baseline for JavaScript and TypeScript API sunsets and model retirements.",
@@ -21,6 +21,9 @@
     "sunsetscan"
   ],
   "type": "module",
+  "publishConfig": {
+    "access": "public"
+  },
   "bin": {
     "sunsetscan": "dist/lib/cli.js",
     "sunset-scan": "dist/lib/cli.js"
