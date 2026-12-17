@@ -48,6 +48,8 @@ try {
     join(dir, artifact.filename),
   ]);
   const bin = join(dir, "node_modules/.bin/sunset-scan");
+  const aliasBin = join(dir, "node_modules/.bin/sunsetscan");
+  assert.equal(run(aliasBin, ["--version"]).trim(), "sunsetscan 0.1.0");
   const source =
     'import { scanSourceText } from "sunsetscan"; const rows=scanSourceText(\'const model="gpt-4-0314";\',"file.ts"); if (rows.length!==1) throw Error("missing finding");';
   writeFileSync(join(dir, "client.ts"), 'const m="gpt-4-0314";');

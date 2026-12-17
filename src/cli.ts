@@ -43,6 +43,7 @@ function printUsage(): void {
   console.log(`SunsetScan CLI — Repo-Scoped Third-Party API Deprecation Scanner
 
 Usage:
+  sunsetscan [dir] [options]
   sunset-scan [dir] [options]
   node src/cli.ts [dir] [options]
 

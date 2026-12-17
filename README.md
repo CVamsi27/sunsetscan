@@ -1,6 +1,25 @@
 # SunsetScan
 
+[![Verify release](https://github.com/CVamsi27/sunsetscan/actions/workflows/verify.yml/badge.svg)](https://github.com/CVamsi27/sunsetscan/actions/workflows/verify.yml)
+![Node >=24](https://img.shields.io/badge/node-%3E%3D24-brightgreen)
+![License: MIT](https://img.shields.io/badge/license-MIT-blue)
+
 MIT-licensed TypeScript/JavaScript AST CLI that scans application source code (not just `package.json`) for pinned third-party API versions, retired LLM model IDs, deprecated endpoints, and unsafe SDK parameters before sunset day.
+
+## Quick start
+
+```sh
+# Scan a repository with human-readable output
+npx sunsetscan . --format text
+
+# Output SARIF 2.1.0 and fail CI if any finding expires within 30 days
+npx sunsetscan . --format sarif --fail-on critical > sunsetscan.sarif
+
+# Or install locally (exposes both `sunsetscan` and `sunset-scan`)
+npm install -D sunsetscan
+```
+
+For GitHub Code Scanning alerts in CI, copy [examples/github-actions-sarif.yml](examples/github-actions-sarif.yml) into `.github/workflows/`.
 
 ## Production
 
