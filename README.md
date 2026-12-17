@@ -10,13 +10,13 @@ MIT-licensed TypeScript/JavaScript AST CLI that scans application source code (n
 
 ```sh
 # Scan a repository with human-readable output
-npx sunsetscan . --format text
+npx @veillelabs/sunsetscan . --format text
 
 # Output SARIF 2.1.0 and fail CI if any finding expires within 30 days
-npx sunsetscan . --format sarif --fail-on critical > sunsetscan.sarif
+npx @veillelabs/sunsetscan . --format sarif --fail-on critical > sunsetscan.sarif
 
 # Or install locally (exposes both `sunsetscan` and `sunset-scan`)
-npm install -D sunsetscan
+npm install -D @veillelabs/sunsetscan
 ```
 
 For GitHub Code Scanning alerts in CI, copy [examples/github-actions-sarif.yml](examples/github-actions-sarif.yml) into `.github/workflows/`.
@@ -88,6 +88,6 @@ JSON includes baseline counts for added, escalated, unchanged and resolved findi
 
 ## Package
 
-`npm pack` compiles ESM and type declarations. After installing the tarball locally, use `sunset-scan` or import `scanDirectory`, `createBaseline` and `compareBaseline` from `sunsetscan`.
+`npm pack` compiles ESM and type declarations. After installing the tarball locally, use `sunsetscan` (`sunset-scan`) or import `scanDirectory`, `createBaseline` and `compareBaseline` from `@veillelabs/sunsetscan`.
 
 See [examples/github-actions-sarif.yml](examples/github-actions-sarif.yml) for a drop-in GitHub Actions SARIF workflow with Code Scanning upload.

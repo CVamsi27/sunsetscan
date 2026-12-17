@@ -51,7 +51,7 @@ try {
   const aliasBin = join(dir, "node_modules/.bin/sunsetscan");
   assert.equal(run(aliasBin, ["--version"]).trim(), "sunsetscan 0.1.0");
   const source =
-    'import { scanSourceText } from "sunsetscan"; const rows=scanSourceText(\'const model="gpt-4-0314";\',"file.ts"); if (rows.length!==1) throw Error("missing finding");';
+    'import { scanSourceText } from "@veillelabs/sunsetscan"; const rows=scanSourceText(\'const model="gpt-4-0314";\',"file.ts"); if (rows.length!==1) throw Error("missing finding");';
   writeFileSync(join(dir, "client.ts"), 'const m="gpt-4-0314";');
   const report = run(bin, ["client.ts", "--format", "json", "--as-of", "2026-12-15"], 1);
   assert.equal(JSON.parse(report).findings[0].urgency, "expired");
