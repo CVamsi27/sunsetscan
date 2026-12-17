@@ -1,10 +1,42 @@
 # SunsetScan
 
+[![npm version](https://img.shields.io/npm/v/@veillelabs/sunsetscan)](https://www.npmjs.com/package/@veillelabs/sunsetscan)
+[![npm downloads](https://img.shields.io/npm/dm/@veillelabs/sunsetscan)](https://www.npmjs.com/package/@veillelabs/sunsetscan)
 [![Verify release](https://github.com/CVamsi27/sunsetscan/actions/workflows/verify.yml/badge.svg)](https://github.com/CVamsi27/sunsetscan/actions/workflows/verify.yml)
-![Node >=24](https://img.shields.io/badge/node-%3E%3D24-brightgreen)
+![Node >=20](https://img.shields.io/badge/node-%3E%3D20-brightgreen)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 
 MIT-licensed TypeScript/JavaScript AST CLI that scans application source code (not just `package.json`) for pinned third-party API versions, retired LLM model IDs, deprecated endpoints, and unsafe SDK parameters before sunset day.
+
+## See it in 5 seconds
+
+```sh
+$ npx @veillelabs/sunsetscan ./src --as-of 2026-12-17 --fail-on critical
+```
+
+```text
+SunsetScan report for /repo/src (as of 2026-12-17)
+Scanned 2 file(s) with 29 rule(s) -> 3 finding(s)
+
+[EXPIRED] src/ai.ts:4:18 (google-models-2026-06-01 · EXPIRED 199d ago)
+  Matched: gemini-2.0-flash
+  Why: This model ID has a published retirement date on the provider's direct API.
+  Fix: Check the provider migration table for a supported replacement and rerun your evaluation suite.
+  Source: https://ai.google.dev/gemini-api/docs/deprecations (reviewed 2026-12-17)
+
+[CRITICAL] src/ai.ts:3:17 (openai-models-2027-01-14 · 28d left (sunset 2027-01-14))
+  Matched: gpt-4o
+  Why: This model ID has a published retirement date on the provider's direct API.
+  Fix: Check the provider migration table for a supported replacement and rerun your evaluation suite.
+  Source: https://developers.openai.com/api/docs/deprecations (reviewed 2026-12-17)
+
+[UPCOMING] src/github.ts:2:19 (github-rest-2022-11-28 · 449d left (sunset 2028-03-10))
+  Matched: X-GitHub-Api-Version: "2022-11-28"
+  Why: GitHub has announced closure of this REST API version.
+  Fix: Test the 2026-03-10 REST contract and update the version header.
+  Source: https://docs.github.com/en/rest/about-the-rest-api/api-versions (reviewed 2026-12-17)
+# exits 1 when any finding matches --fail-on (expired or critical)
+```
 
 ## Quick start
 
@@ -61,7 +93,7 @@ Custom string rules include only the matched part of a literal in reports. Revie
 
 ## Adopt incrementally in CI
 
-Requires Node 24+. Run from the same root and keep the same registry for each comparison. The default rules use a dated snapshot of provider notices. Recheck the linked notice and scope before relying on a deadline. A match indicates a candidate for review. Source literals alone cannot establish that a call runs in production.
+Requires **Node >=20** for the installed `@veillelabs/sunsetscan` CLI and library (`>=24` when executing `.ts` source files directly in local development). Run from the same root and keep the same registry for each comparison. The default rules use a dated snapshot of provider notices. Recheck the linked notice and scope before relying on a deadline. A match indicates a candidate for review. Source literals alone cannot establish that a call runs in production.
 
 ```sh
 # Create a new baseline file once, on a reviewed revision
