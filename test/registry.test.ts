@@ -68,7 +68,7 @@ test("dated Shopify paths include a source in every report and omit unrelated UR
 });
 
 test("Google Gemini model deprecations match exact shutdown dates and SARIF exposes tool.driver.rules", () => {
-  const code = 'const g=["gemini-1.5-pro-001", "gemini-1.5-flash-002", "gemini-2.0-flash", "gemini-2.5-flash"];';
+  const code = 'const g=["gemini-1.5-pro-001", "gemini-1.5-flash-002", "gemini-2.0-flash", "gemini-2.5-flash-lite"];';
   const findings = scan(code);
   assert.deepEqual(
     findings.map((f) => [f.provider, f.matchedText, f.sunsetDate, f.urgency]),
@@ -112,4 +112,64 @@ test("Google Gemini model deprecations match exact shutdown dates and SARIF expo
   assert.match(driver.rules[0]!.helpUri ?? "", /ai\.google\.dev\/gemini-api\/docs\/deprecations/);
   assert.ok(driver.rules[0]!.help.text.length > 0);
   assert.ok(driver.rules[0]!.properties.tags.includes("google"));
+});
+
+test("version checks resolve literal computed keys and bracketed header setters only", () => {
+  const result = scan([
+    'const h = { ["X-GitHub-Api-Version" as const]: "2022-11-28" };',
+    'h["set"]("x-github-api-version", "2022-11-28");',
+    'h[`append`]("X-GitHub-Api-Version", "2022-11-28");',
+    'response["setHeader"]("X-GitHub-Api-Version", "2022-11-28");',
+    'h[method]("X-GitHub-Api-Version", "2022-11-28");',
+    'h["set"]("X-GitHub-Api-Version", "2026-03-10");',
+    'const dynamic = { [header]: "2022-11-28" };',
+  ].join("\n"));
+  assert.deepEqual(result.map(f => f.line), [1, 2, 3, 4]);
+});
+
+test("Headers constructor and fetch header tuples preserve position without recording adjacent values", () => {
+  const result = scan([
+    'new Headers([["X-GitHub-Api-Version", "2022-11-28"], ["Other", "private-value"]]);',
+    'fetch(url, {headers: [["x-github-api-version", "2022-11-28"]] as const});',
+    'const other = [["X-GitHub-Api-Version", "2022-11-28"]];',
+    'new Headers([[key, "2022-11-28"]]);',
+    'new Headers([["X-GitHub-Api-Version", value]]);',
+  ].join("\n"));
+  assert.deepEqual(result.map(f => [f.line, f.column]), [[1, 14], [2, 23]]);
+  assert.doesNotMatch(JSON.stringify(result), /private-value/);
+});
+
+test("the original Gemini routing expires while the IDs keep accepting API calls", () => {
+  const result = scan('const ids = ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.5-flash-lite", "gemini-3.8-flash"];');
+  assert.deepEqual(result.map(f => [f.matchedText, f.sunsetDate]), [
+    ["gemini-2.5-flash", "2026-12-01"], ["gemini-2.5-pro", "2026-12-01"],
+  ]);
+  assert.match(result[0]!.replacement, /gemini-3\.5-flash-lite/);
+  assert.match(result[1]!.replacement, /gemini-3\.8-flash/);
+  for (const item of result) {
+    assert.match(item.message, /automatic.*rout/i);
+    assert.doesNotMatch(item.message, /shutdown|retirement/i);
+  }
+});
+
+test("exact historical IDs and audio snapshots use their own provider deadlines", () => {
+  const expected = [
+    ["claude-3-5-sonnet-20240620", "2025-10-28"],
+    ["claude-3-5-sonnet-20241022", "2025-10-28"],
+    ["gpt-4o-2024-05-13", "2026-10-23"],
+    ["gpt-4-turbo", "2026-10-23"],
+    ["gpt-4-0613-completions", "2026-10-23"],
+    ["gpt-4-completions", "2026-10-23"],
+    ["gpt-4.1-nano", "2026-10-23"],
+    ["gpt-4o-realtime", "2027-01-20"],
+    ["gpt-audio-mini-2025-12-15", "2027-01-20"],
+    ["gpt-4o-mini-transcribe-2025-03-20", "2027-01-20"],
+    ["gpt-4o-mini-transcribe-2025-12-15", "2027-02-26"],
+    ["gpt-image-2", "2027-02-10"],
+    ["gpt-5.4-nano-2026-03-17", "2027-04-01"],
+    ["gpt-realtime-2", "2027-06-01"],
+  ];
+  const ids = [...expected.map(row => row[0]), "gpt-realtime-2.1", "gpt-4o-2024-05-130", "gpt-image-2.6-sunburst"];
+  const hits = scan("const ids = " + JSON.stringify(ids));
+  assert.deepEqual(hits.map(f => [f.matchedText, f.sunsetDate]), expected);
 });

@@ -68,6 +68,7 @@ function getPropertyChain(expr: ts.Expression): string {
 }
 
 function getObjectPropertyName(name: ts.PropertyName): string | null {
+  if (ts.isComputedPropertyName(name)) return unwrapStringLiteral(name.expression);
   if (ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNumericLiteral(name)) {
     return name.text;
   }
@@ -228,9 +229,37 @@ function scanFile(
     }
   }
 
+  function checkHeaderPair(key: ts.Expression, value: ts.Expression, node: ts.Node) {
+    const name = unwrapStringLiteral(key);
+    const version = unwrapStringLiteral(value);
+    if (name !== null && version !== null) checkApiVersion(name, version, node);
+  }
+
+  // A tuple is only a header in a Headers initializer or a headers property.
+  function checkHeaderList(expr: ts.Expression) {
+    const list = unwrapExpression(expr);
+    if (!ts.isArrayLiteralExpression(list)) return;
+    for (const element of list.elements) {
+      const pair = unwrapExpression(element);
+      if (ts.isArrayLiteralExpression(pair) && pair.elements.length === 2) {
+        checkHeaderPair(pair.elements[0]!, pair.elements[1]!, pair);
+      }
+    }
+  }
+
   function visit(node: ts.Node): void {
+    if (
+      ts.isNewExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === "Headers" &&
+      node.arguments?.[0]
+    ) {
+      checkHeaderList(node.arguments[0]);
+    }
+
     if (ts.isPropertyAssignment(node)) {
       const propName = getObjectPropertyName(node.name);
+      if (propName === "headers") checkHeaderList(node.initializer);
       if (propName) {
         const rawVal = unwrapStringLiteral(node.initializer);
         if (rawVal !== null) {
@@ -263,25 +292,20 @@ function scanFile(
                 }
               }
             }
-          } else if (
-            rule.kind === "string_pattern" &&
-            compiledPatterns.get(rule.id)?.test(chain)
-          ) {
-            addFinding(rule, node.expression, chain);
+          } else if (rule.kind === "string_pattern") {
+            const match = compiledPatterns.get(rule.id)?.exec(chain);
+            if (match) addFinding(rule, node.expression, match[0]);
           }
         }
       }
 
-      if (
-        ts.isPropertyAccessExpression(node.expression) &&
-        HEADER_SETTER_METHODS.has(node.expression.name.text) &&
-        node.arguments.length >= 2
-      ) {
-        const keyArg = unwrapStringLiteral(node.arguments[0]!);
-        const valArg = unwrapStringLiteral(node.arguments[1]!);
-        if (keyArg !== null && valArg !== null) {
-          checkApiVersion(keyArg, valArg, node);
-        }
+      const method = ts.isPropertyAccessExpression(node.expression)
+        ? node.expression.name.text
+        : ts.isElementAccessExpression(node.expression)
+          ? unwrapStringLiteral(node.expression.argumentExpression)
+          : null;
+      if (method && HEADER_SETTER_METHODS.has(method) && node.arguments.length >= 2) {
+        checkHeaderPair(node.arguments[0]!, node.arguments[1]!, node);
       }
     }
 
@@ -290,11 +314,7 @@ function scanFile(
       node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
       ts.isElementAccessExpression(node.left)
     ) {
-      const keyArg = unwrapStringLiteral(node.left.argumentExpression);
-      const valArg = unwrapStringLiteral(node.right);
-      if (keyArg !== null && valArg !== null) {
-        checkApiVersion(keyArg, valArg, node);
-      }
+      checkHeaderPair(node.left.argumentExpression, node.right, node);
     }
 
     if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
