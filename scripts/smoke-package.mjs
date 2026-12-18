@@ -1,3 +1,4 @@
+import { verifyReview } from "./smoke-review.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
@@ -79,6 +80,7 @@ try {
     "consumer.mts",
   ]);
   run(process.execPath, ["consumer.mjs"]);
+  verifyReview(dir);
   console.log(
     "Verified packed contents, isolated install, CLI exit codes, declarations and library",
     artifact.integrity,

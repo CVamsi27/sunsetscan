@@ -16,7 +16,23 @@ With Node 20 or newer, list the built-in rules, retirement dates and provider li
 npx @veillelabs/sunsetscan --list-rules
 ```
 
-To check a project, run this from its root. Replace `./src` with the file or directory you want to scan. The output below illustrates three findings in a sample project. Exit 1 means a finding reached the selected threshold.
+## Check your own code
+
+Run this from a trusted JS or TS project. Replace `./src` with any supported source file or directory. Findings are advisory with `--fail-on none`. Invalid input still exits 2.
+
+```sh
+npx --yes @veillelabs/sunsetscan@0.2.0 ./src --fail-on none
+```
+
+**See a real migration.** [Replay the Supabase Ask AI change](examples/model-migration.md) against the pinned public revisions. Four matches across three files disappeared when one file changed and two were deleted. The replay uses the published CLI and makes no model API calls.
+
+**Keep it on pull requests.** Copy [this read-only workflow](examples/github-actions-review.yml) into `.github/workflows/sunset-review.yml`. It compares the PR merge result with its base using the same rules and day, then lists up to 20 new matches in the [job summary](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#adding-a-job-summary). No stored baseline, account with us or Code Scanning upload is needed. Findings leave the job green. An incomplete scan fails the job. A [manual run](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow) on the default branch shows the full inventory, including aging matches.
+
+The workflow uses two checkouts on PRs. Paths, line numbers and rule IDs appear in summaries. Source literals stay out. A rename can look like a removal and addition. Check the provider and deployment yourself before making changes.
+
+### Example of a blocking local check
+
+The output below illustrates three findings in a sample project. Exit 1 means a finding reached the selected threshold.
 
 ```sh
 npx @veillelabs/sunsetscan ./src --as-of 2026-12-17 --fail-on critical
@@ -69,7 +85,7 @@ npx @veillelabs/sunsetscan . --format sarif --fail-on critical > sunsetscan.sari
 npm install -D @veillelabs/sunsetscan
 ```
 
-For GitHub Code Scanning alerts in CI, use the reusable composite action or copy [examples/github-actions-sarif.yml](examples/github-actions-sarif.yml) into `.github/workflows/`.
+For teams already using GitHub Code Scanning, the SARIF workflow takes an optional `.sunsetscan-baseline.json` and requests `security-events: write`. Use the reusable composite action or copy [examples/github-actions-sarif.yml](examples/github-actions-sarif.yml) into `.github/workflows/`.
 
 ```yaml
 - uses: CVamsi27/sunsetscan@v0.2.0
