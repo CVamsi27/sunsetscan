@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -50,6 +50,13 @@ try {
   const bin = join(dir, "node_modules/.bin/sunset-scan");
   const aliasBin = join(dir, "node_modules/.bin/sunsetscan");
   assert.equal(run(aliasBin, ["--version"]).trim(), "sunsetscan 0.2.0");
+  const readme = readFileSync(join(dir, "node_modules/@veillelabs/sunsetscan/README.md"), "utf8");
+  assert.equal(readme.match(/^npx .+$/m)?.[0], "npx @veillelabs/sunsetscan --list-rules");
+  assert.match(run(aliasBin, ["--list-rules"]), /openai-models-/);
+  const piped = run(aliasBin, ["-", "--as-of", "2026-12-17", "--fail-on", "critical"], 1, dir,
+    'const model = "gpt-4-0314";\n');
+  assert.match(piped, /\[EXPIRED\] stdin\.ts:1:/);
+  run(aliasBin, ["-"], 2);
   const source =
     'import { scanSourceText } from "@veillelabs/sunsetscan"; const rows=scanSourceText(\'const model="gpt-4-0314";\',"file.ts"); if (rows.length!==1) throw Error("missing finding");';
   writeFileSync(join(dir, "client.ts"), 'const m="gpt-4-0314";');

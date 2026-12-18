@@ -8,10 +8,18 @@
 
 MIT-licensed TypeScript/JavaScript AST CLI that scans application source code (not just `package.json`) for pinned third-party API versions, retired LLM model IDs, deprecated endpoints, and unsafe SDK parameters before sunset day.
 
-## See it in 5 seconds
+## Try it without a checkout
+
+With Node 20 or newer, list the built-in rules, retirement dates and provider links from any directory.
 
 ```sh
-$ npx @veillelabs/sunsetscan ./src --as-of 2026-12-17 --fail-on critical
+npx @veillelabs/sunsetscan --list-rules
+```
+
+To check a project, run this from its root. Replace `./src` with the file or directory you want to scan. The output below illustrates three findings in a sample project. Exit 1 means a finding reached the selected threshold.
+
+```sh
+npx @veillelabs/sunsetscan ./src --as-of 2026-12-17 --fail-on critical
 ```
 
 ```text
@@ -37,6 +45,16 @@ Scanned 2 file(s) with 29 rule(s) -> 3 finding(s)
   Source: https://docs.github.com/en/rest/about-the-rest-api/api-versions (reviewed 2026-12-17)
 # exits 1 when any finding matches --fail-on (expired or critical)
 ```
+
+## Scan a pipe in the development build
+
+After `npm ci --ignore-scripts` and `npm run build` in this checkout, try a single file without writing it to disk. The `-` input is new since npm v0.2.0.
+
+```sh
+printf '%s\n' 'const model = "gpt-4-0314";' | node dist/lib/cli.js - --as-of 2026-12-17 --fail-on critical
+```
+
+Expect `[EXPIRED] stdin.ts:1:` and exit 1. The CLI reads the entire stream as UTF-8 TypeScript (including plain JavaScript) and uses `stdin.ts` in reports and baselines. Use a file path for JSX or TSX. Empty, malformed or NUL-containing input exits 2. Directory ignores do not apply to a pipe.
 
 ## Quick start
 
