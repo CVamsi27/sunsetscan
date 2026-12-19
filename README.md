@@ -40,25 +40,25 @@ npx @veillelabs/sunsetscan ./src --as-of 2026-12-17 --fail-on critical
 
 ```text
 SunsetScan report for /repo/src (as of 2026-12-17)
-Scanned 2 file(s) with 29 rule(s) -> 3 finding(s)
+Scanned 2 file(s) with 35 rule(s) -> 3 finding(s)
 
 [EXPIRED] src/ai.ts:4:18 (google-models-2026-06-01 · EXPIRED 199d ago)
   Matched: gemini-2.0-flash
   Why: This model ID has a published retirement date on the provider's direct API.
   Fix: Check the provider migration table for a supported replacement and rerun your evaluation suite.
-  Source: https://ai.google.dev/gemini-api/docs/deprecations (reviewed 2026-12-17)
+  Source: https://ai.google.dev/gemini-api/docs/deprecations (reviewed 2026-12-19)
 
 [CRITICAL] src/ai.ts:3:17 (openai-models-2027-01-14 · 28d left (sunset 2027-01-14))
   Matched: gpt-4o
   Why: This model ID has a published retirement date on the provider's direct API.
   Fix: Check the provider migration table for a supported replacement and rerun your evaluation suite.
-  Source: https://developers.openai.com/api/docs/deprecations (reviewed 2026-12-17)
+  Source: https://developers.openai.com/api/docs/deprecations (reviewed 2026-12-19)
 
 [UPCOMING] src/github.ts:2:19 (github-rest-2022-11-28 · 449d left (sunset 2028-03-10))
   Matched: X-GitHub-Api-Version: "2022-11-28"
   Why: GitHub has announced closure of this REST API version.
   Fix: Test the 2026-03-10 REST contract and update the version header.
-  Source: https://docs.github.com/en/rest/about-the-rest-api/api-versions (reviewed 2026-12-17)
+  Source: https://docs.github.com/en/rest/about-the-rest-api/api-versions (reviewed 2026-12-19)
 # exits 1 when any finding matches --fail-on (expired or critical)
 ```
 
@@ -110,10 +110,11 @@ node src/cli.ts /path/to/repo --format text
 node src/cli.ts /path/to/repo --format sarif --fail-on critical
 ```
 
-## Coverage reviewed on 2026-12-17
+## Coverage updated on 2026-12-19
 
 The default registry includes selected exact model IDs from [OpenAI](https://developers.openai.com/api/docs/deprecations), [Anthropic](https://platform.claude.com/docs/en/about-claude/model-deprecations), and [Google Gemini](https://ai.google.dev/gemini-api/docs/deprecations), [Shopify Admin versions](https://shopify.dev/docs/api/usage/versioning) from 2025-04 to 2026-10 and the [GitHub REST version header](https://docs.github.com/en/rest/about-the-rest-api/api-versions). Each default finding carries the source URL and review date. Run `node src/cli.ts --list-rules --format json` to inspect the exact identifiers and dates.
 
+- The original routing for `gemini-2.5-flash` and `gemini-2.5-pro` ended on December 1, 2026. [Google automatically routes these IDs](https://ai.google.dev/gemini-api/docs/deprecations) to different models. The `expired` threshold applies to the original routing. Requests can still succeed. Check the replacement model, pricing and evaluation results. The rules exclude `gemini-2.5-flash-lite`.
 - The registry runs offline. It covers the listed direct APIs. Cloud resellers, aliases and private deployments can use different schedules.
 - The scanner compares UTC calendar dates. Shopify support ends at 15:00 UTC on its listed day and unsupported requests may move to a different version. The urgency label changes at the start of that day.
 - `--as-of` changes the evaluation day while keeping the current rule snapshot. It does not reconstruct what was known in the past.
@@ -121,9 +122,9 @@ The default registry includes selected exact model IDs from [OpenAI](https://dev
 
 ## Scan limits
 
-Directory scans cover `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs` and `.cjs`. They skip symlink entries and directories named `node_modules`, `.git`, `dist`, `build`, `coverage`, `.next`, `.nuxt`, `.svelte-kit`, `.turbo`, `out` and `.vercel`. Pass repeatable `--ignore <path>` flags (or `ignorePaths` in `ScanOptions`) to skip additional directories, files, or relative path prefixes. `api_version` rules inspect object properties (including `as const` / `satisfies` assertions), `headers.set` / `headers.append` / `setHeader` calls, and bracket assignments (`headers["X-GitHub-Api-Version"] = "..."`). A directly supplied unsupported file, invalid UTF-8 or a TypeScript parser error stops the CLI with exit 2. A directory without supported files also stops the CLI. Syntax checks do not perform type checking.
+Directory scans cover `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs` and `.cjs`. They skip symlink entries and directories named `node_modules`, `.git`, `dist`, `build`, `coverage`, `.next`, `.nuxt`, `.svelte-kit`, `.turbo`, `out` and `.vercel`. Pass repeatable `--ignore <path>` flags (or `ignorePaths` in `ScanOptions`) to skip additional directories, files, or relative path prefixes. `api_version` rules inspect object properties (including computed literal names and `as const` / `satisfies` assertions), `headers.set` / `headers.append` / `setHeader` calls (including literal bracket access), header pairs in `new Headers([...])` and `headers: [...]`, and bracket assignments (`headers["X-GitHub-Api-Version"] = "..."`). A directly supplied unsupported file, invalid UTF-8 or a TypeScript parser error stops the CLI with exit 2. A directory without supported files also stops the CLI. Syntax checks do not perform type checking.
 
-Custom string rules include only the matched part of a literal in reports. Review existing baselines after upgrading because this changes some fingerprints. A broad regex can still include sensitive text. Keep reports private.
+Custom string rules include only the matched part of a literal or method chain in reports. Review existing baselines after upgrading because this changes some fingerprints. A broad regex can still include sensitive text. Keep reports private.
 
 ## Adopt incrementally in CI
 

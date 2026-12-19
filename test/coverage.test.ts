@@ -60,3 +60,24 @@ test("reporting custom string matches omits surrounding source and query paramet
   for (const text of [formatTextReport(report), formatSarifReport(report), JSON.stringify(report)])
     assert.doesNotMatch(text, /private-value/);
 });
+
+test("custom method patterns omit the unrelated caller from every report", (t) => {
+  const dir = fixture();
+  t.after(() => rmSync(dir, { recursive: true }));
+  writeFileSync(join(dir, "client.ts"), "privateTenant.api.legacy.send();");
+  const report = scanDirectory(dir, {
+    rulesOverride: [{
+      id: "legacy-call",
+      kind: "string_pattern",
+      provider: "custom",
+      pattern: "legacy\\.send",
+      sunsetDate: "2027-02-01",
+      message: "Old method",
+      replacement: "use sendMessage",
+    }],
+  });
+  assert.deepEqual(report.findings.map(f => f.matchedText), ["legacy.send"]);
+  for (const text of [formatTextReport(report), formatSarifReport(report), JSON.stringify(report)]) {
+    assert.doesNotMatch(text, /privateTenant/);
+  }
+});
