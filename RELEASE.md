@@ -1,6 +1,6 @@
 # SunsetScan release checklist
 
-## Verification on 2026-12-17
+## Verify v0.3.0
 
 Run from a clean checkout with Node 24 or 26 and npm. The verification command stops at the first failed gate. Rerun after changing code or the lockfile.
 
@@ -10,20 +10,21 @@ npm run verify
 ```
 
 - [x] Type checking, unit tests and production build on Node 24 and 26.
-- [x] Compatibility runtime verification (`npm run build:lib && npm run smoke:package`) on Node 20 LTS and Node 22 LTS.
+- [x] Compatibility runtime verification (`npm run build:lib && npm run smoke:package`) on Node 20 and 22.
 - [x] Full npm audit at the moderate threshold.
 - [x] Exact tarball contents, isolated install, CLI exit codes 0, 1 and 2, `--ignore`, `--update-baseline`, ESM import and TypeScript consumer.
 
-The [verification workflow](.github/workflows/verify.yml) uses a read-only token, pinned actions and a [Node version matrix](https://docs.github.com/en/actions/tutorials/build-and-test-code/nodejs) (`24`/`26` full verification + `20`/`22` compiled package runtime compatibility). It validates SARIF `tool.driver.rules`, [action.yml](action.yml), [release.yml](.github/workflows/release.yml), and [examples/github-actions-sarif.yml](examples/github-actions-sarif.yml).
+The [verification workflow](.github/workflows/verify.yml) uses a read-only token, pinned actions and a [Node version matrix](https://docs.github.com/en/actions/tutorials/build-and-test-code/nodejs) (`24`/`26` full verification + `20`/`22` compiled package runtime compatibility). It validates SARIF `tool.driver.rules`, [action.yml](action.yml), [release.yml](.github/workflows/release.yml), [the SARIF example](examples/github-actions-sarif.yml) and [the advisory review](examples/github-actions-review.yml).
 
-## npm release & Trusted Publishing
+## Upgrade from 0.2.0
 
-[`.github/workflows/release.yml`](.github/workflows/release.yml) publishes via npm OIDC Trusted Publishing (`id-token: write` + `npm publish --provenance --access public`) when a GitHub Release matching `"v" + package.json.version` is published. Before first use, add GitHub Actions Trusted Publisher (`CVamsi27` / `sunsetscan` / `release.yml`) on npmjs.com package access settings, and check **Publish this Action to the GitHub Marketplace** on the GitHub Release page so teams can discover `CVamsi27/sunsetscan@v0.2.0` directly in GitHub Actions. For manual dry-run verification, use `npm publish --access public --dry-run` or `workflow_dispatch` with `dry_run=true`.
+Review new model and version header matches before enforcing a threshold. Custom method patterns now return just the matched substring, which can change baseline fingerprints. Compare against the existing baseline and inspect the diff before using `--update-baseline`. Keep a copy of the previous baseline for rollback.
 
-From the verified checkout run `npm pack --dry-run` and `npm pack --pack-destination "$RELEASE_DIRECTORY"` using a private staging directory. Inspect the exact version and integrity hash. Confirm registry ownership and the intended public package name before authorizing publication. Pin the verified version in consumers. Roll back by restoring the last known-good dependency and lockfile together with the corresponding baseline and registry. For a first release, disable the new integration until a fixed version passes verification.
+## Publish and verify
 
-## Required before going live
+1. Check the dated rules against provider notices and [replay the sample migration](examples/model-migration.md) with the candidate package. Review the SARIF output before enabling uploads in a consumer repository.
+2. Run `npm pack --dry-run` and inspect the files. Pack the verified commit into a private staging directory with `npm pack --pack-destination "$RELEASE_DIRECTORY" --json`. Record the integrity value.
+3. Confirm the version is unused on npm and both verification jobs pass for the release commit on main. Create a GitHub release tagged `v0.3.0` at that commit. The [release workflow](.github/workflows/release.yml) checks the version and publishes `@veillelabs/sunsetscan` with npm trusted publishing and provenance. A manual dispatch with `dry_run=true` tests packaging without publishing.
+4. Check npm's latest tag, provenance and tarball integrity. Install the exact version into an empty directory, run both CLI aliases and test stdin and SARIF. Consumers can pin the Action at `CVamsi27/sunsetscan@v0.3.0`.
 
-- [ ] Configure the project remote and verify both hosted CI jobs for the exact release revision.
-- [ ] Review the dated registry against provider notices and run against a representative consumer checkout. Compare the new baseline and validate SARIF ingestion in the target CI (see [examples/github-actions-sarif.yml](examples/github-actions-sarif.yml)).
-- [ ] Approve the npm release, publish from the verified tarball and confirm a fresh install from the registry.
+For rollback, restore the previous package version, lockfile, Action reference, baseline and registry together. Publish any correction under a fresh version and tag.

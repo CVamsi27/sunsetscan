@@ -33,7 +33,8 @@ jobs:
             assert.equal(sarif.version, "2.1.0");
             assert.equal(Array.isArray(sarif.runs), true);
             const run = sarif.runs[0];
-            assert.equal(run.tool.driver.version, "0.2.0");
+            const pkg = JSON.parse(readFileSync("package.json", "utf8"));
+            assert.equal(run.tool.driver.version, pkg.version);
             assert.equal(Array.isArray(run.tool.driver.rules), true);
             assert.ok(run.tool.driver.rules.length > 0);
             const ruleIds = new Set(run.tool.driver.rules.map((r) => r.id));
@@ -49,7 +50,11 @@ jobs:
             assert.match(releaseWf, /actions\/checkout@[0-9a-f]{40}/);
             assert.match(releaseWf, /actions\/setup-node@[0-9a-f]{40}/);
           '
-          ruby -ryaml -e '["examples/github-actions-sarif.yml", "examples/github-actions-review.yml", "action.yml", ".github/workflows/release.yml"].each { |f| YAML.load_file(f) }'
+          ruby -ryaml -rjson -e '
+            ["examples/github-actions-sarif.yml", "examples/github-actions-review.yml", ".github/workflows/release.yml"].each { |f| YAML.load_file(f) }
+            version = JSON.parse(File.read("package.json")).fetch("version")
+            abort "Action version does not match package.json" unless YAML.load_file("action.yml").dig("inputs", "version", "default") == version
+          '
 
   compat-runtime:
     runs-on: ubuntu-latest

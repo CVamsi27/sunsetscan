@@ -32,7 +32,7 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/sunset-review"
           cd "$RUNNER_TEMP/sunset-review"
-          npm install --ignore-scripts --no-audit --no-fund @veillelabs/sunsetscan@0.2.0 typescript@5.9.3
+          npm install --ignore-scripts --no-audit --no-fund @veillelabs/sunsetscan@0.3.0 typescript@5.9.3
 
       - name: Summarize API changes
         run: |
@@ -69,7 +69,7 @@ jobs:
               lines.push("    " + f.urgency + "  " + path + ":" + f.line + "  " + f.ruleId);
             }
             if (rows.length > 20) lines.push("", "Showing the first 20 matches by urgency.");
-            if (rows.length) lines.push("", "Review provider, date and replacement locally with `npx @veillelabs/sunsetscan@0.2.0 . --fail-on none`.");
+            if (rows.length) lines.push("", "Review provider, date and replacement locally with `npx @veillelabs/sunsetscan@0.3.0 . --fail-on none`.");
           } catch {
             lines.push("Scan incomplete. Check that both source trees parse and rerun locally for details.");
             process.exitCode = 2;

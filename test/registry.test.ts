@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
-import { scanSourceText, formatTextReport, formatSarifReport } from "../src/index.ts";
+import { scanSourceText, formatTextReport, formatSarifReport, PACKAGE_VERSION } from "../src/index.ts";
 
 function scan(code: string) {
   return scanSourceText(code, "integration.ts", { asOfDate: "2026-12-15" });
@@ -106,7 +106,7 @@ test("Google Gemini model deprecations match exact shutdown dates and SARIF expo
     }>;
   };
   const driver = sarif.runs[0]!.tool.driver;
-  assert.equal(driver.version, "0.2.0");
+  assert.equal(driver.version, PACKAGE_VERSION);
   assert.equal(driver.rules.length, 3);
   assert.ok(driver.rules[0]!.shortDescription.text.length > 0);
   assert.match(driver.rules[0]!.helpUri ?? "", /ai\.google\.dev\/gemini-api\/docs\/deprecations/);

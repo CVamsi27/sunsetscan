@@ -50,7 +50,7 @@ try {
   ]);
   const bin = join(dir, "node_modules/.bin/sunset-scan");
   const aliasBin = join(dir, "node_modules/.bin/sunsetscan");
-  assert.equal(run(aliasBin, ["--version"]).trim(), "sunsetscan 0.2.0");
+  assert.equal(run(aliasBin, ["--version"]).trim(), "sunsetscan " + artifact.version);
   const readme = readFileSync(join(dir, "node_modules/@veillelabs/sunsetscan/README.md"), "utf8");
   assert.equal(readme.match(/^npx .+$/m)?.[0], "npx @veillelabs/sunsetscan --list-rules");
   assert.match(run(aliasBin, ["--list-rules"]), /openai-models-/);
