@@ -1,0 +1,78 @@
+# Copy this file to .github/workflows/sunset-review.yml in a JS or TS project.
+# PRs show new matches. A manual run shows the full inventory.
+name: Review API sunsets
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          path: candidate
+          persist-credentials: false
+      - if: github.event_name == 'pull_request'
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          path: base
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Install the scanner outside both checkouts
+        run: |
+          mkdir "$RUNNER_TEMP/sunset-review"
+          cd "$RUNNER_TEMP/sunset-review"
+          npm install --ignore-scripts --no-audit --no-fund @veillelabs/sunsetscan@0.2.0 typescript@5.9.3
+
+      - name: Summarize API changes
+        run: |
+          cd "$RUNNER_TEMP/sunset-review"
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from "node:fs";
+          import { join } from "node:path";
+          import { scanDirectory, createBaseline, compareBaseline } from "@veillelabs/sunsetscan";
+
+          const { GITHUB_EVENT_NAME, GITHUB_STEP_SUMMARY, GITHUB_WORKSPACE } = process.env;
+          const asOfDate = new Date().toISOString().slice(0, 10);
+          const scan = (tree) => scanDirectory(join(GITHUB_WORKSPACE, tree), { asOfDate });
+          const count = (n, noun) => n + " " + noun + (n === 1 ? "" : "s");
+          const lines = ["## SunsetScan · " + asOfDate, ""];
+          try {
+            const current = scan("candidate");
+            const report = GITHUB_EVENT_NAME === "pull_request"
+              ? compareBaseline(current, createBaseline(scan("base")))
+              : current;
+
+            if (report.baseline) {
+              const { added, unchanged, resolved } = report.baseline;
+              lines.push(added + " new · " + unchanged + " unchanged · " + resolved + " resolved");
+            } else {
+              lines.push(count(report.findings.length, "finding") + " in the full scan");
+            }
+            lines.push("", "Scanned " + count(current.filesScanned, "candidate file") + ". Findings are advisory.", "");
+            if (!current.filesScanned) lines.push("No supported source files in the candidate.");
+            // Keep source literals out of the report. Treat filenames as untrusted text.
+            const rank = ["expired", "critical", "soon", "upcoming"];
+            const rows = report.findings.sort((a, b) => rank.indexOf(a.urgency) - rank.indexOf(b.urgency));
+            for (const f of rows.slice(0, 20)) {
+              const path = f.filePath.replace(/[^a-zA-Z0-9_./ -]/g, "_").slice(0, 240);
+              lines.push("    " + f.urgency + "  " + path + ":" + f.line + "  " + f.ruleId);
+            }
+            if (rows.length > 20) lines.push("", "Showing the first 20 matches by urgency.");
+            if (rows.length) lines.push("", "Review provider, date and replacement locally with `npx @veillelabs/sunsetscan@0.2.0 . --fail-on none`.");
+          } catch {
+            lines.push("Scan incomplete. Check that both source trees parse and rerun locally for details.");
+            process.exitCode = 2;
+          }
+          appendFileSync(GITHUB_STEP_SUMMARY, lines.join("\n") + "\n\n");
+          NODE

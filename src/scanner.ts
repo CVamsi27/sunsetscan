@@ -419,16 +419,38 @@ export function scanDirectory(rootDir: string, options: ScanOptions = {}): ScanR
   const findings: ScanFinding[] = [];
   for (const absFile of files) {
     const relPath = stat.isFile() ? path.basename(absFile) : path.relative(resolvedRoot, absFile);
-    const bytes = fs.readFileSync(absFile);
-    let code: string;
-    try {
-      code = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    } catch {
-      throw Error("Invalid UTF-8 encoding in " + relPath);
-    }
+    const code = decodeSource(fs.readFileSync(absFile), relPath);
     findings.push(...scanFile(code, relPath, asOfDate, rules, compiledPatterns));
   }
 
+  return makeReport(resolvedRoot, asOfDate, files.length, rules.length, findings);
+}
+
+function decodeSource(bytes: Uint8Array, file: string): string {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw Error("Invalid UTF-8 encoding in " + file);
+  }
+}
+
+export function scanStdin(bytes: Uint8Array, options: ScanOptions = {}): ScanReport {
+  const name = "stdin.ts";
+  const code = decodeSource(bytes, name);
+  if (!code.trim() || code.includes("\0")) throw Error("Expected nonempty source in stdin.ts");
+  const asOfDate = toIsoDate(options.asOfDate);
+  const rules = resolveRules(options);
+  const findings = scanFile(code, name, asOfDate, rules, compileRulePatterns(rules));
+  return makeReport(name, asOfDate, 1, rules.length, findings);
+}
+
+function makeReport(
+  rootDir: string,
+  asOfDate: string,
+  filesScanned: number,
+  rulesApplied: number,
+  findings: ScanFinding[],
+): ScanReport {
   const countsByUrgency: Record<UrgencyLevel, number> = {
     expired: 0,
     critical: 0,
@@ -440,10 +462,10 @@ export function scanDirectory(rootDir: string, options: ScanOptions = {}): ScanR
   }
 
   return {
-    rootDir: resolvedRoot,
+    rootDir,
     asOfDate,
-    filesScanned: files.length,
-    rulesApplied: rules.length,
+    filesScanned,
+    rulesApplied,
     findings,
     countsByUrgency,
   };

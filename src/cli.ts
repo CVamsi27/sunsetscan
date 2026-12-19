@@ -14,7 +14,7 @@ import {
 import { EXAMPLE_RULES } from "./registry/examples.ts";
 import { validateRules } from "./registry/validate.ts";
 import { DEFAULT_RULES } from "./registry/default-rules.ts";
-import { scanDirectory } from "./scanner.ts";
+import { scanDirectory, scanStdin } from "./scanner.ts";
 import type { DeprecationRule, FailThreshold } from "./types.ts";
 
 export interface ParsedCliArgs {
@@ -47,7 +47,8 @@ function printUsage(): void {
   console.log(`SunsetScan CLI — Repo-Scoped Third-Party API Deprecation Scanner
 
 Usage:
-  sunsetscan [dir] [options]
+  sunsetscan [dir|file|-] [options]
+  Use - to read one UTF-8 TypeScript or JavaScript file from stdin as stdin.ts.
   sunset-scan [dir] [options]
   node src/cli.ts [dir] [options]
 
@@ -194,7 +195,7 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
       asOfDate = arg.slice(8);
       continue;
     }
-    if (arg.startsWith("-")) {
+    if (arg !== "-" && arg.startsWith("-")) {
       throw new Error(`Unknown option: ${arg}`);
     }
     if (hasTarget) throw new Error("Supply one scan target");
@@ -258,11 +259,13 @@ export function runCli(argv: string[]): number {
       }
     return 0;
   }
-  const full = scanDirectory(parsed.targetDir, {
-    asOfDate: parsed.asOfDate,
-    rulesOverride: rules,
-    ignorePaths: parsed.ignorePaths,
-  });
+  const options = { asOfDate: parsed.asOfDate, rulesOverride: rules };
+  if (parsed.targetDir === "-" && parsed.ignorePaths.length) {
+    throw new Error("--ignore only applies to directory scans");
+  }
+  const full = parsed.targetDir === "-"
+    ? scanStdin(fs.readFileSync(0), options)
+    : scanDirectory(parsed.targetDir, { ...options, ignorePaths: parsed.ignorePaths });
 
   if (!full.filesScanned) throw new Error("No supported source files found");
   if (parsed.outputPath) {
