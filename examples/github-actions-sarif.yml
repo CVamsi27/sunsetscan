@@ -24,19 +24,28 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 24
+          package-manager-cache: false
 
       - name: Run SunsetScan
         id: scan
         run: |
-          # Omit --baseline on your first run until .sunsetscan-baseline.json is generated and committed.
-          npx --yes @veillelabs/sunsetscan@0.2.0 . \
-            --format sarif \
-            --baseline .sunsetscan-baseline.json \
-            --fail-on critical > sunsetscan.sarif
+          # Run outside the checkout. A baseline is optional on the first run.
+          cd "$RUNNER_TEMP"
+          args=("$GITHUB_WORKSPACE" --format sarif --fail-on critical)
+          baseline="$GITHUB_WORKSPACE/.sunsetscan-baseline.json"
+          if [[ -f "$baseline" && ! -L "$baseline" ]]; then
+            args+=(--baseline "$baseline")
+          fi
+          status=0
+          npx --yes --ignore-scripts @veillelabs/sunsetscan@0.2.0 "${args[@]}" > sunsetscan.sarif || status=$?
+          if [[ "$status" == 1 && -s sunsetscan.sarif ]]; then
+            echo "findings=true" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$status"
 
       - name: Upload SARIF to GitHub Security
-        if: ${{ !cancelled() && hashFiles('sunsetscan.sarif') != '' }}
+        if: ${{ !cancelled() && (steps.scan.outcome == 'success' || steps.scan.outputs.findings == 'true') }}
         uses: github/codeql-action/upload-sarif@107d1bed955603d0450c957e04541fd3660ec063 # v3
         with:
-          sarif_file: sunsetscan.sarif
+          sarif_file: ${{ runner.temp }}/sunsetscan.sarif
           category: sunsetscan
