@@ -21,7 +21,7 @@ npx @veillelabs/sunsetscan --list-rules
 Run this from a trusted JS or TS project. Replace `./src` with any supported source file or directory. Findings are advisory with `--fail-on none`. Invalid input still exits 2.
 
 ```sh
-npx --yes @veillelabs/sunsetscan@0.2.0 ./src --fail-on none
+npx --yes @veillelabs/sunsetscan@0.3.0 ./src --fail-on none
 ```
 
 **See a real migration.** [Replay the Supabase Ask AI change](examples/model-migration.md) against the pinned public revisions. Four matches across three files disappeared when one file changed and two were deleted. The replay uses the published CLI and makes no model API calls.
@@ -62,12 +62,12 @@ Scanned 2 file(s) with 35 rule(s) -> 3 finding(s)
 # exits 1 when any finding matches --fail-on (expired or critical)
 ```
 
-## Scan a pipe in the development build
+## Scan standard input
 
-After `npm ci --ignore-scripts` and `npm run build` in this checkout, try a single file without writing it to disk. The `-` input is new since npm v0.2.0.
+Use `-` to scan a single file from a pipe. This example works from any directory with Node 20 or newer.
 
 ```sh
-printf '%s\n' 'const model = "gpt-4-0314";' | node dist/lib/cli.js - --as-of 2026-12-17 --fail-on critical
+printf '%s\n' 'const model = "gpt-4-0314";' | npx --yes @veillelabs/sunsetscan@0.3.0 - --as-of 2026-12-17 --fail-on critical
 ```
 
 Expect `[EXPIRED] stdin.ts:1:` and exit 1. The CLI reads the entire stream as UTF-8 TypeScript (including plain JavaScript) and uses `stdin.ts` in reports and baselines. Use a file path for JSX or TSX. Empty, malformed or NUL-containing input exits 2. Directory ignores do not apply to a pipe.
@@ -88,7 +88,7 @@ npm install -D @veillelabs/sunsetscan
 For teams already using GitHub Code Scanning, the SARIF workflow takes an optional `.sunsetscan-baseline.json` and requests `security-events: write`. Use the reusable composite action or copy [examples/github-actions-sarif.yml](examples/github-actions-sarif.yml) into `.github/workflows/`.
 
 ```yaml
-- uses: CVamsi27/sunsetscan@v0.2.0
+- uses: CVamsi27/sunsetscan@v0.3.0
   with:
     path: .
     fail-on: critical
@@ -112,7 +112,7 @@ node src/cli.ts /path/to/repo --format sarif --fail-on critical
 
 ## Coverage updated on 2026-12-19
 
-The default registry includes selected exact model IDs from [OpenAI](https://developers.openai.com/api/docs/deprecations), [Anthropic](https://platform.claude.com/docs/en/about-claude/model-deprecations), and [Google Gemini](https://ai.google.dev/gemini-api/docs/deprecations), [Shopify Admin versions](https://shopify.dev/docs/api/usage/versioning) from 2025-04 to 2026-10 and the [GitHub REST version header](https://docs.github.com/en/rest/about-the-rest-api/api-versions). Each default finding carries the source URL and review date. Run `node src/cli.ts --list-rules --format json` to inspect the exact identifiers and dates.
+The default registry includes selected exact model IDs from [OpenAI](https://developers.openai.com/api/docs/deprecations), [Anthropic](https://platform.claude.com/docs/en/about-claude/model-deprecations), and [Google Gemini](https://ai.google.dev/gemini-api/docs/deprecations), [Shopify Admin versions](https://shopify.dev/docs/api/usage/versioning) from 2025-04 to 2026-10 and the [GitHub REST version header](https://docs.github.com/en/rest/about-the-rest-api/api-versions). Each default finding carries the source URL and review date. Run `npx @veillelabs/sunsetscan --list-rules --format json` to inspect the exact identifiers and dates.
 
 - The original routing for `gemini-2.5-flash` and `gemini-2.5-pro` ended on December 1, 2026. [Google automatically routes these IDs](https://ai.google.dev/gemini-api/docs/deprecations) to different models. The `expired` threshold applies to the original routing. Requests can still succeed. Check the replacement model, pricing and evaluation results. The rules exclude `gemini-2.5-flash-lite`.
 - The registry runs offline. It covers the listed direct APIs. Cloud resellers, aliases and private deployments can use different schedules.

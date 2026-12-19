@@ -7,6 +7,7 @@ import test from "node:test";
 import {
   formatSarifReport,
   EXAMPLE_RULES,
+  PACKAGE_VERSION,
   scanDirectory,
   scanSourceText,
 } from "../src/index.ts";
@@ -93,7 +94,7 @@ test("CLI supports custom --registry, JSON/SARIF output, and --fail-on exit code
     }>;
   };
   assert.equal(sarif.version, "2.1.0");
-  assert.equal(sarif.runs[0]?.tool.driver.version, "0.2.0");
+  assert.equal(sarif.runs[0]?.tool.driver.version, PACKAGE_VERSION);
   assert.deepEqual(
     sarif.runs[0]?.tool.driver.rules.map((r) => r.id),
     ["internal-v1-old", "openai-models-2024-01-04"],
@@ -135,7 +136,7 @@ test("CLI supports custom --registry, JSON/SARIF output, and --fail-on exit code
   assert.equal(exitedNonZero, true);
 
   const versionOut = execFileSync(cliPath, ["--version"], { encoding: "utf8" });
-  assert.equal(versionOut.trim(), "sunsetscan 0.2.0");
+  assert.equal(versionOut.trim(), "sunsetscan " + PACKAGE_VERSION);
 });
 
 test("scanSourceText matches multiple string_pattern values and api_version with type assertions, header setters, and bracket writes", () => {
