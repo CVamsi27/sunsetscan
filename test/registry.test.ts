@@ -187,3 +187,13 @@ test("dall-e-2, dall-e-3 and text-embedding-004 use official retirement dates", 
   assert.match(hits[0]!.referenceUrl ?? "", /developers\.openai\.com\/api\/docs\/deprecations/);
   assert.match(hits[2]!.referenceUrl ?? "", /ai\.google\.dev\/gemini-api\/docs\/deprecations/);
 });
+
+test("image model variants use their individual direct API retirement dates", () => {
+  const hits = scan('const choices = ["gpt-image-1", "gpt-image-1-mini", "gpt-image-1.5", "gpt-image-1.5-2025-12-16", "gpt-image-1.5-preview"];');
+  assert.deepEqual(hits.map(f => [f.matchedText, f.sunsetDate]), [
+    ["gpt-image-1", "2026-10-23"],
+    ["gpt-image-1-mini", "2026-12-01"],
+    ["gpt-image-1.5", "2026-12-01"],
+    ["gpt-image-1.5-2025-12-16", "2026-12-01"],
+  ]);
+});

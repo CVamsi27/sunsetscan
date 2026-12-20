@@ -75,6 +75,7 @@ export const DEFAULT_RULES: readonly DeprecationRule[] = [
     "o1", "o1-2024-12-17", "o1-pro", "o1-pro-2025-03-19",
     "o3-mini", "o3-mini-2025-01-31", "o4-mini", "o4-mini-2025-04-16",
   ]),
+  models("openai", "2026-12-01", ["gpt-image-1-mini", "gpt-image-1.5", "gpt-image-1.5-2025-12-16"]),
   models("openai", "2027-01-06", [
     "tts-1",
     "tts-1-hd",

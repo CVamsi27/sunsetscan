@@ -27,7 +27,7 @@ const IGNORED_DIRS = new Set([
 ]);
 const HEADER_SETTER_METHODS = new Set(["set", "append", "setHeader"]);
 const PROVIDER_MODEL_PREFIX = /^(?:openai|anthropic|google|google-genai|gemini|vertex|models)[/:](.+)$/i;
-const URL_MODEL_SEGMENT = /\/models\/([a-z0-9][a-z0-9._-]*)(?=[:/?#]|$)/gi;
+const URL_MODEL_SEGMENT = /(?:^|\/)models\/([a-z0-9][a-z0-9._-]*)(?=[:/?#]|$)/gi;
 const SUPPRESSION_DIRECTIVE =
   /^(?:sunsetscan-ignore-(next-line|line))(?:\s+(?!--)([a-z0-9_.-]+(?:[\s,]+[a-z0-9_.-]+)*))?(?:\s+--.*)?$/i;
 
@@ -122,9 +122,11 @@ function extractModelCandidates(text: string): string[] {
   if (prefixMatch?.[1]) {
     candidates.push(prefixMatch[1]);
   }
+  // A query or fragment can contain another path, e.g. a return URL.
+  const modelPath = text.split(/[?#]/, 1)[0]!;
   URL_MODEL_SEGMENT.lastIndex = 0;
   let urlMatch: RegExpExecArray | null;
-  while ((urlMatch = URL_MODEL_SEGMENT.exec(text)) !== null) {
+  while ((urlMatch = URL_MODEL_SEGMENT.exec(modelPath)) !== null) {
     if (urlMatch[1]) {
       candidates.push(urlMatch[1]);
     }

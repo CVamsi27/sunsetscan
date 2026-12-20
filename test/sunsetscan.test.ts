@@ -273,3 +273,24 @@ test("inline comment suppressions obey real AST comments and optional rule IDs",
     ],
   );
 });
+
+test("relative model endpoints retain the ID before an operation or query", () => {
+  const code = [
+    'const generate = "models/gemini-2.0-flash:generateContent";',
+    'const embed = `models/text-embedding-004:embedContent?key=${apiKey}`;',
+    'const model = "models/gpt-4o?key=private-value";',
+    'const other = "models/gpt-4o-experimental:run";',
+  ].join("\n");
+  const hits = scanSourceText(code, "models.ts");
+  assert.deepEqual(hits.map(f => f.matchedText), ["gemini-2.0-flash", "text-embedding-004", "gpt-4o"]);
+  assert.doesNotMatch(JSON.stringify(hits), /private-value/);
+});
+
+test("query parameters and fragments cannot add model path findings", () => {
+  const hits = scanSourceText([
+    'const redirect = "https://example.com/?return=/models/gpt-4o";',
+    'const hash = "/docs#/models/gpt-4o";',
+    'const real = "/models/text-embedding-004:embedContent?next=/models/gpt-4o";',
+  ].join("\n"), "models.ts");
+  assert.deepEqual(hits.map(f => [f.line, f.matchedText]), [[3, "text-embedding-004"]]);
+});
