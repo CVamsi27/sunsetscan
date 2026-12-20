@@ -294,3 +294,28 @@ test("query parameters and fragments cannot add model path findings", () => {
   ].join("\n"), "models.ts");
   assert.deepEqual(hits.map(f => [f.line, f.matchedText]), [[3, "text-embedding-004"]]);
 });
+
+test("static string concatenations match the final model or path, never a retired fragment", () => {
+  const findings = scanSourceText([
+    'const model = "gemini-2.0-flash" + ("-lite" as const);',
+    'const path = "/models/" + "gemini-2.0-" + `flash:generateContent`;',
+    'const unrelated = "gpt-4" + "-adapter";',
+    'const variable = "gemini-2.0-" + suffix;',
+    'const numeric = "gpt-" + 4;',
+    'const dynamic = prefix + "/models/gemini-2.0-flash";',
+  ].join("\n"), "models.ts");
+  assert.deepEqual(findings.map(f => [f.line, f.matchedText]), [
+    [1, "gemini-2.0-flash-lite"],
+    [2, "gemini-2.0-flash"],
+    [6, "gemini-2.0-flash"],
+  ]);
+});
+
+test("static concatenations resolve in header names, values, and const bindings", () => {
+  const findings = scanSourceText([
+    'const version = "2022-" + "11-28";',
+    'headers.set("X-GitHub-" + "Api-Version", version);',
+    'const options = { "X-GitHub-Api-Version": "2022-11" + "-28" };',
+  ].join("\n"), "headers.ts");
+  assert.deepEqual(findings.map(f => f.line), [2, 3]);
+});
