@@ -37,7 +37,7 @@ jobs:
             args+=(--baseline "$baseline")
           fi
           status=0
-          npx --yes --ignore-scripts @veillelabs/sunsetscan@0.3.0 "${args[@]}" > sunsetscan.sarif || status=$?
+          npx --yes --ignore-scripts @veillelabs/sunsetscan@0.4.0 "${args[@]}" > sunsetscan.sarif || status=$?
           if [[ "$status" == 1 && -s sunsetscan.sarif ]]; then
             echo "findings=true" >> "$GITHUB_OUTPUT"
           fi

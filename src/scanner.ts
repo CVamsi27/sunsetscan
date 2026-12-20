@@ -26,6 +26,10 @@ const IGNORED_DIRS = new Set([
   ".vercel",
 ]);
 const HEADER_SETTER_METHODS = new Set(["set", "append", "setHeader"]);
+const PROVIDER_MODEL_PREFIX = /^(?:openai|anthropic|google|google-genai|gemini|vertex|models)[/:](.+)$/i;
+const URL_MODEL_SEGMENT = /\/models\/([a-z0-9][a-z0-9._-]*)(?=[:/?#]|$)/gi;
+const SUPPRESSION_DIRECTIVE =
+  /^(?:sunsetscan-ignore-(next-line|line))(?:\s+(?!--)([a-z0-9_.-]+(?:[\s,]+[a-z0-9_.-]+)*))?(?:\s+--.*)?$/i;
 
 function toIsoDate(value?: string): string {
   return value === undefined ? new Date().toISOString().slice(0, 10) : validDate(value);
@@ -67,8 +71,11 @@ function getPropertyChain(expr: ts.Expression): string {
   return "";
 }
 
-function getObjectPropertyName(name: ts.PropertyName): string | null {
-  if (ts.isComputedPropertyName(name)) return unwrapStringLiteral(name.expression);
+function getObjectPropertyName(
+  name: ts.PropertyName,
+  constStrings: ReadonlyMap<string, string>,
+): string | null {
+  if (ts.isComputedPropertyName(name)) return resolveStringValue(name.expression, constStrings);
   if (ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNumericLiteral(name)) {
     return name.text;
   }
@@ -94,6 +101,123 @@ function unwrapStringLiteral(expr: ts.Expression): string | null {
     return inner.text;
   }
   return null;
+}
+
+function resolveStringValue(
+  expr: ts.Expression,
+  constStrings: ReadonlyMap<string, string>,
+): string | null {
+  const direct = unwrapStringLiteral(expr);
+  if (direct !== null) return direct;
+  const inner = unwrapExpression(expr);
+  if (ts.isIdentifier(inner)) {
+    return constStrings.get(inner.text) ?? null;
+  }
+  return null;
+}
+
+function extractModelCandidates(text: string): string[] {
+  const candidates = [text];
+  const prefixMatch = PROVIDER_MODEL_PREFIX.exec(text);
+  if (prefixMatch?.[1]) {
+    candidates.push(prefixMatch[1]);
+  }
+  URL_MODEL_SEGMENT.lastIndex = 0;
+  let urlMatch: RegExpExecArray | null;
+  while ((urlMatch = URL_MODEL_SEGMENT.exec(text)) !== null) {
+    if (urlMatch[1]) {
+      candidates.push(urlMatch[1]);
+    }
+  }
+  return candidates;
+}
+
+function collectConstStrings(sourceFile: ts.SourceFile): Map<string, string> {
+  const bindings = new Map<string, string | null>();
+  const record = (name: ts.Identifier, value: string | null): void => {
+    if (bindings.has(name.text)) {
+      bindings.set(name.text, null);
+    } else {
+      bindings.set(name.text, value);
+    }
+  };
+  const walk = (node: ts.Node): void => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) {
+      const list = node.parent;
+      const isConst =
+        ts.isVariableDeclarationList(list) && Boolean(list.flags & ts.NodeFlags.Const);
+      const value = isConst && node.initializer ? unwrapStringLiteral(node.initializer) : null;
+      record(node.name, value);
+    } else if (ts.isParameter(node) && ts.isIdentifier(node.name)) {
+      record(node.name, null);
+    } else if (ts.isFunctionDeclaration(node) && node.name) {
+      record(node.name, null);
+    } else if (ts.isClassDeclaration(node) && node.name) {
+      record(node.name, null);
+    } else if (ts.isImportClause(node) && node.name) {
+      record(node.name, null);
+    } else if (ts.isImportSpecifier(node)) {
+      record(node.name, null);
+    } else if (ts.isNamespaceImport(node)) {
+      record(node.name, null);
+    } else if (ts.isBindingElement(node) && ts.isIdentifier(node.name)) {
+      record(node.name, null);
+    }
+    ts.forEachChild(node, walk);
+  };
+  walk(sourceFile);
+  const result = new Map<string, string>();
+  for (const [k, v] of bindings) {
+    if (v !== null) result.set(k, v);
+  }
+  return result;
+}
+
+function collectInlineSuppressions(sourceFile: ts.SourceFile): Map<number, "*" | Set<string>> {
+  const suppressions = new Map<number, "*" | Set<string>>();
+  const seenRanges = new Set<string>();
+  const text = sourceFile.text;
+
+  const inspectRanges = (ranges: readonly ts.CommentRange[] | undefined): void => {
+    if (!ranges) return;
+    for (const range of ranges) {
+      const key = `${range.pos}:${range.end}`;
+      if (seenRanges.has(key)) continue;
+      seenRanges.add(key);
+      const raw = text.slice(range.pos, range.end);
+      const body = raw
+        .replace(/^\/\/|^\/\*/, "")
+        .replace(/\*\/$/, "")
+        .trim();
+      const match = SUPPRESSION_DIRECTIVE.exec(body);
+      if (!match) continue;
+      const mode = match[1]!.toLowerCase();
+      const targetLine =
+        mode === "next-line"
+          ? sourceFile.getLineAndCharacterOfPosition(range.end).line + 2
+          : sourceFile.getLineAndCharacterOfPosition(range.pos).line + 1;
+      const rawRules = match[2];
+      if (!rawRules) {
+        suppressions.set(targetLine, "*");
+        continue;
+      }
+      const existing = suppressions.get(targetLine);
+      if (existing === "*") continue;
+      const set = existing ?? new Set<string>();
+      for (const id of rawRules.split(/[\s,]+/)) {
+        if (id) set.add(id);
+      }
+      suppressions.set(targetLine, set);
+    }
+  };
+
+  const walk = (node: ts.Node): void => {
+    inspectRanges(ts.getLeadingCommentRanges(text, node.getFullStart()));
+    inspectRanges(ts.getTrailingCommentRanges(text, node.getEnd()));
+    ts.forEachChild(node, walk);
+  };
+  walk(sourceFile);
+  return suppressions;
 }
 
 function buildTemplatePreview(node: ts.TemplateExpression): string {
@@ -155,11 +279,17 @@ function scanFile(
   }
   const findings: ScanFinding[] = [];
   const dedupe = new Set<string>();
+  const constStrings = collectConstStrings(sourceFile);
+  const suppressions = collectInlineSuppressions(sourceFile);
 
   function addFinding(rule: DeprecationRule, node: ts.Node, matchedText: string): void {
     const pos = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
     const line = pos.line + 1;
     const column = pos.character + 1;
+    const suppressed = suppressions.get(line);
+    if (suppressed === "*" || (suppressed && suppressed.has(rule.id))) {
+      return;
+    }
     const key = `${rule.id}:${filePath}:${line}:${column}:${matchedText}`;
     if (dedupe.has(key)) {
       return;
@@ -206,10 +336,13 @@ function scanFile(
   }
 
   function matchLiteralValue(text: string, node: ts.Node): void {
+    const modelCandidates = extractModelCandidates(text);
     for (const rule of rules) {
       if (rule.kind === "model_id") {
-        if (rule.values?.includes(text)) {
-          addFinding(rule, node, text);
+        for (const candidate of modelCandidates) {
+          if (rule.values?.includes(candidate)) {
+            addFinding(rule, node, candidate);
+          }
         }
       } else if (rule.kind === "string_pattern") {
         let matchedValue = false;
@@ -230,8 +363,8 @@ function scanFile(
   }
 
   function checkHeaderPair(key: ts.Expression, value: ts.Expression, node: ts.Node) {
-    const name = unwrapStringLiteral(key);
-    const version = unwrapStringLiteral(value);
+    const name = resolveStringValue(key, constStrings);
+    const version = resolveStringValue(value, constStrings);
     if (name !== null && version !== null) checkApiVersion(name, version, node);
   }
 
@@ -258,10 +391,10 @@ function scanFile(
     }
 
     if (ts.isPropertyAssignment(node)) {
-      const propName = getObjectPropertyName(node.name);
+      const propName = getObjectPropertyName(node.name, constStrings);
       if (propName === "headers") checkHeaderList(node.initializer);
       if (propName) {
-        const rawVal = unwrapStringLiteral(node.initializer);
+        const rawVal = resolveStringValue(node.initializer, constStrings);
         if (rawVal !== null) {
           checkApiVersion(propName, rawVal, node);
         }
@@ -286,7 +419,7 @@ function scanFile(
               for (const prop of innerArg.properties) {
                 if (
                   (ts.isPropertyAssignment(prop) || ts.isShorthandPropertyAssignment(prop)) &&
-                  getObjectPropertyName(prop.name) === rule.deprecatedArg
+                  getObjectPropertyName(prop.name, constStrings) === rule.deprecatedArg
                 ) {
                   addFinding(rule, prop, `${rule.methodChain}({ ${rule.deprecatedArg} })`);
                 }

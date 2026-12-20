@@ -1,6 +1,6 @@
 # SunsetScan release checklist
 
-## Verify v0.3.0
+## Verify v0.4.0
 
 Run from a clean checkout with Node 24 or 26 and npm. The verification command stops at the first failed gate. Rerun after changing code or the lockfile.
 
@@ -24,7 +24,7 @@ Review new model and version header matches before enforcing a threshold. Custom
 
 1. Check the dated rules against provider notices and [replay the sample migration](examples/model-migration.md) with the candidate package. Review the SARIF output before enabling uploads in a consumer repository.
 2. Run `npm pack --dry-run` and inspect the files. Pack the verified commit into a private staging directory with `npm pack --pack-destination "$RELEASE_DIRECTORY" --json`. Record the integrity value.
-3. Confirm the version is unused on npm and both verification jobs pass for the release commit on main. Create a GitHub release tagged `v0.3.0` at that commit. The [release workflow](.github/workflows/release.yml) checks the version and publishes `@veillelabs/sunsetscan` with npm trusted publishing and provenance. A manual dispatch with `dry_run=true` tests packaging without publishing.
-4. Check npm's latest tag, provenance and tarball integrity. Install the exact version into an empty directory, run both CLI aliases and test stdin and SARIF. Consumers can pin the Action at `CVamsi27/sunsetscan@v0.3.0`.
+3. Confirm the version is unused on npm and both verification jobs pass for the release commit on main. Create a GitHub release tagged `v0.4.0` at that commit. The [release workflow](.github/workflows/release.yml) checks the version and publishes `@veillelabs/sunsetscan` with npm trusted publishing and provenance. A manual dispatch with `dry_run=true` tests packaging without publishing.
+4. Check npm's latest tag, provenance and tarball integrity. Install the exact version into an empty directory, run both CLI aliases and test stdin and SARIF. Consumers can pin the Action at `CVamsi27/sunsetscan@v0.4.0`.
 
 For rollback, restore the previous package version, lockfile, Action reference, baseline and registry together. Publish any correction under a fresh version and tag.
