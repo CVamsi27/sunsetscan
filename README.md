@@ -21,7 +21,7 @@ npx @veillelabs/sunsetscan --list-rules
 Run this from a trusted JS or TS project. Replace `./src` with any supported source file or directory. Findings are advisory with `--fail-on none`. Invalid input still exits 2.
 
 ```sh
-npx --yes @veillelabs/sunsetscan@0.4.1 ./src --fail-on none
+npx --yes @veillelabs/sunsetscan@0.4.2 ./src --fail-on none
 ```
 
 **See a real migration.** [Replay the Supabase Ask AI change](examples/model-migration.md) against the pinned public revisions. Four matches across three files disappeared when one file changed and two were deleted. The replay uses the published CLI and makes no model API calls.
@@ -67,7 +67,7 @@ Scanned 2 file(s) with 37 rule(s) -> 3 finding(s)
 Use `-` to scan a single file from a pipe. This example works from any directory with Node 20 or newer.
 
 ```sh
-printf '%s\n' 'const model = "gpt-4-0314";' | npx --yes @veillelabs/sunsetscan@0.4.1 - --as-of 2026-12-17 --fail-on critical
+printf '%s\n' 'const model = "gpt-4-0314";' | npx --yes @veillelabs/sunsetscan@0.4.2 - --as-of 2026-12-17 --fail-on critical
 ```
 
 Expect `[EXPIRED] stdin.ts:1:` and exit 1. The CLI reads the entire stream as UTF-8 TypeScript (including plain JavaScript) and uses `stdin.ts` in reports and baselines. Use a file path for JSX or TSX. Empty, malformed or NUL-containing input exits 2. Directory ignores do not apply to a pipe.
@@ -88,7 +88,7 @@ npm install -D @veillelabs/sunsetscan
 For teams already using GitHub Code Scanning, the SARIF workflow takes an optional `.sunsetscan-baseline.json` and requests `security-events: write`. Use the reusable composite action or copy [examples/github-actions-sarif.yml](examples/github-actions-sarif.yml) into `.github/workflows/`.
 
 ```yaml
-- uses: CVamsi27/sunsetscan@v0.4.1
+- uses: CVamsi27/sunsetscan@v0.4.2
   with:
     path: .
     fail-on: critical
@@ -122,7 +122,7 @@ The default registry includes selected exact model IDs from [OpenAI](https://dev
 
 ## Scan limits
 
-SunsetScan joins literal strings connected by `+` before matching models, paths and header values. For example, `"gemini-2.0-flash" + "-lite"` yields one match for `gemini-2.0-flash-lite`. For dynamic expressions, it scans the static pieces individually without running the code.
+SunsetScan joins literal strings connected by `+` before matching models, paths and header values. For example, `"gemini-2.0-flash" + "-lite"` yields one match for `gemini-2.0-flash-lite`. Untagged template strings with literal string substitutions also resolve to a single value. For dynamic expressions, it scans the static pieces individually without running the code.
 
 Directory scans cover `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs` and `.cjs`. They skip symlink entries and directories named `node_modules`, `.git`, `dist`, `build`, `coverage`, `.next`, `.nuxt`, `.svelte-kit`, `.turbo`, `out` and `.vercel`. Pass repeatable `--ignore <path>` flags (or `ignorePaths` in `ScanOptions`) to skip additional directories, files, or relative path prefixes. `model_id` checks also match provider-prefixed literals (`openai/gpt-4o`, `anthropic:claude-...`, `models/text-embedding-004`) and REST paths such as `models/text-embedding-004:embedContent` or `/v1beta/models/gemini-2.0-flash:generateContent`. Model path matching ignores query strings and fragments. `api_version` rules inspect object properties (including computed literal names and `as const` / `satisfies` assertions), unambiguous single-file `const` string aliases, `headers.set` / `headers.append` / `setHeader` calls (including literal bracket access), header pairs in `new Headers([...])` and `headers: [...]`, and bracket assignments (`headers["X-GitHub-Api-Version"] = "..."`). Suppress intentional exceptions (such as historical pricing tables) with real AST comments `// sunsetscan-ignore-next-line [rule-id ...] -- reason` or `// sunsetscan-ignore-line [rule-id ...] -- reason`. A directly supplied unsupported file, invalid UTF-8 or a TypeScript parser error stops the CLI with exit 2. A directory without supported files also stops the CLI. Syntax checks do not perform type checking.
 

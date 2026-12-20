@@ -319,3 +319,23 @@ test("static concatenations resolve in header names, values, and const bindings"
   ].join("\n"), "headers.ts");
   assert.deepEqual(findings.map(f => f.line), [2, 3]);
 });
+
+test("literal template substitutions use the full model, path or header value", () => {
+  const findings = scanSourceText([
+    'const model = `gemini-${"2.0-" + "flash"}-lite`;',
+    'const route = `/models/${"gemini-2.0-"}flash:generateContent`;',
+    'const version = `2022-${"11"}-28`;',
+    'headers.set("X-GitHub-Api-Version", version);',
+    'const unrelated = `${"gpt-4"}-adapter`;',
+    'const dynamic = `${host}/models/gemini-2.0-flash`;',
+    'const tag = custom`gemini-${"2.0-"}flash`;',
+    'const combined = "gemini-" + `2.0-${"flash"}`;',
+  ].join("\n"), "models.ts");
+  assert.deepEqual(findings.map(f => [f.line, f.matchedText]), [
+    [1, "gemini-2.0-flash-lite"],
+    [2, "gemini-2.0-flash"],
+    [4, 'X-GitHub-Api-Version: "2022-11-28"'],
+    [6, "gemini-2.0-flash"],
+    [8, "gemini-2.0-flash"],
+  ]);
+});

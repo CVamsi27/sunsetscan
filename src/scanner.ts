@@ -96,20 +96,37 @@ function unwrapExpression(expr: ts.Expression): ts.Expression {
 }
 
 // Reuse partial results when a dynamic chain falls back to visiting its children.
-const concatenations = new WeakMap<ts.BinaryExpression, string | null>();
+const staticStrings = new WeakMap<ts.BinaryExpression | ts.TemplateExpression, string | null>();
 
 function unwrapStringLiteral(expr: ts.Expression): string | null {
   const inner = unwrapExpression(expr);
   if (ts.isStringLiteral(inner) || ts.isNoSubstitutionTemplateLiteral(inner)) {
     return inner.text;
   }
+  if (ts.isTemplateExpression(inner)) {
+    // A tag can change the meaning of both the strings and substitutions.
+    if (ts.isTaggedTemplateExpression(inner.parent)) return null;
+    const known = staticStrings.get(inner);
+    if (known !== undefined) return known;
+    let value = inner.head.text;
+    for (const span of inner.templateSpans) {
+      const part = unwrapStringLiteral(span.expression);
+      if (part === null) {
+        staticStrings.set(inner, null);
+        return null;
+      }
+      value += part + span.literal.text;
+    }
+    staticStrings.set(inner, value);
+    return value;
+  }
   if (ts.isBinaryExpression(inner) && inner.operatorToken.kind === ts.SyntaxKind.PlusToken) {
-    const known = concatenations.get(inner);
+    const known = staticStrings.get(inner);
     if (known !== undefined) return known;
     const left = unwrapStringLiteral(inner.left);
     const right = left === null ? null : unwrapStringLiteral(inner.right);
     const value = left !== null && right !== null ? left + right : null;
-    concatenations.set(inner, value);
+    staticStrings.set(inner, value);
     return value;
   }
   return null;
@@ -464,7 +481,10 @@ function scanFile(
       checkHeaderPair(node.left.argumentExpression, node.right, node);
     }
 
-    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isBinaryExpression(node)) {
+    if (
+      ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) ||
+      ts.isBinaryExpression(node) || ts.isTemplateExpression(node)
+    ) {
       const literal = unwrapStringLiteral(node);
       if (literal !== null) {
         matchLiteralValue(literal, node);
