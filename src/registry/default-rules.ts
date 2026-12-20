@@ -2,7 +2,7 @@ import type { DeprecationRule } from "../types.ts";
 
 // Snapshot of provider notices. Keep groups separate when shutdown dates differ.
 // Do not convert tentative minimum support periods into retirement dates.
-export const REVIEWED_ON = "2026-12-19";
+export const REVIEWED_ON = "2026-12-20";
 // Preserve the original review date for entries outside the latest provider review.
 function previouslyReviewed(rule: DeprecationRule): DeprecationRule {
   return { ...rule, reviewedOn: "2026-12-17" };
@@ -66,6 +66,7 @@ export const DEFAULT_RULES: readonly DeprecationRule[] = [
   previouslyReviewed(models("openai", "2024-12-06", ["gpt-4-vision-preview"])),
   previouslyReviewed(models("openai", "2025-06-06", ["gpt-4-32k", "gpt-4-32k-0613", "gpt-4-32k-0314"])),
   previouslyReviewed(models("openai", "2026-03-26", ["gpt-4-0314", "gpt-4-0125-preview"], "openai-retired-models")),
+  models("openai", "2026-05-12", ["dall-e-2", "dall-e-3"]),
   models("openai", "2026-10-23", [
     "gpt-4", "gpt-4-0613", "gpt-4-0613-completions", "gpt-4-completions",
     "gpt-4-1106-preview", "gpt-4o-2024-05-13",
@@ -135,6 +136,7 @@ export const DEFAULT_RULES: readonly DeprecationRule[] = [
   models("anthropic", "2027-01-22", ["claude-opus-4-5-20251101"]),
   previouslyReviewed(models("google", "2025-05-24", ["gemini-1.5-pro-001", "gemini-1.5-flash-001"])),
   previouslyReviewed(models("google", "2025-09-24", ["gemini-1.5-pro-002", "gemini-1.5-flash-002"])),
+  models("google", "2026-01-14", ["text-embedding-004"]),
   models("google", "2026-06-01", [
     "gemini-2.0-flash",
     "gemini-2.0-flash-001",

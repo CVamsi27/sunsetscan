@@ -173,3 +173,17 @@ test("exact historical IDs and audio snapshots use their own provider deadlines"
   const hits = scan("const ids = " + JSON.stringify(ids));
   assert.deepEqual(hits.map(f => [f.matchedText, f.sunsetDate]), expected);
 });
+
+test("dall-e-2, dall-e-3 and text-embedding-004 use official retirement dates", () => {
+  const hits = scan('const ids = ["dall-e-2", "dall-e-3", "text-embedding-004"];');
+  assert.deepEqual(
+    hits.map((f) => [f.provider, f.matchedText, f.sunsetDate, f.urgency]),
+    [
+      ["openai", "dall-e-2", "2026-05-12", "expired"],
+      ["openai", "dall-e-3", "2026-05-12", "expired"],
+      ["google", "text-embedding-004", "2026-01-14", "expired"],
+    ],
+  );
+  assert.match(hits[0]!.referenceUrl ?? "", /developers\.openai\.com\/api\/docs\/deprecations/);
+  assert.match(hits[2]!.referenceUrl ?? "", /ai\.google\.dev\/gemini-api\/docs\/deprecations/);
+});

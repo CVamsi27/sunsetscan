@@ -205,3 +205,71 @@ test("scanDirectory and CLI skip expanded default dirs and repeatable --ignore p
   assert.equal(parsed.filesScanned, 1);
   assert.equal(parsed.findings.length, 1);
 });
+
+test("scanSourceText detects URL-embedded and provider-prefixed model IDs without leaking URL secrets", () => {
+  const code = [
+    'const rest = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=private-value";',
+    'const tpl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`;',
+    'const embed = "models/text-embedding-004";',
+    'const oai = "openai/gpt-4o";',
+    'const ant = "anthropic:claude-sonnet-4-5-20250929";',
+    'const goo = "google/gemini-2.0-flash";',
+    'const safe1 = "gpt-4o-not-a-model";',
+    'const safe2 = "See gpt-4o docs";',
+    'const safe3 = "/models/gpt-4o-not-a-model:run";',
+  ].join("\n");
+
+  const findings = scanSourceText(code, "src/models.ts", { asOfDate: "2026-12-20" });
+  assert.deepEqual(
+    findings.map((f) => [f.line, f.matchedText]),
+    [
+      [1, "gemini-2.0-flash"],
+      [2, "gemini-2.0-flash"],
+      [3, "text-embedding-004"],
+      [4, "gpt-4o"],
+      [5, "claude-sonnet-4-5-20250929"],
+      [6, "gemini-2.0-flash"],
+    ],
+  );
+  assert.doesNotMatch(JSON.stringify(findings), /private-value/);
+});
+
+test("scanSourceText resolves unambiguous single-file const string aliases for api_version", () => {
+  const code = [
+    'const HDR = "X-GitHub-Api-Version";',
+    'const VER = "2022-11-28";',
+    'let mutableVer = "2022-11-28";',
+    'const shadowed = "2022-11-28";',
+    'function f(shadowed: string) { return { "X-GitHub-Api-Version": shadowed }; }',
+    'const obj = { [HDR]: VER };',
+    'headers.set(HDR, VER);',
+    'new Headers([[HDR, VER]]);',
+    'headers[HDR] = VER;',
+    'headers.set(HDR, mutableVer);',
+    'headers.set(HDR, shadowed);',
+  ].join("\n");
+
+  const findings = scanSourceText(code, "src/const-headers.ts", { asOfDate: "2026-12-20" });
+  assert.deepEqual(findings.map((f) => f.line), [6, 7, 8, 9]);
+});
+
+test("inline comment suppressions obey real AST comments and optional rule IDs", () => {
+  const code = [
+    "// sunsetscan-ignore-next-line",
+    'const ignoredAll = "gpt-4-0314";',
+    "// sunsetscan-ignore-next-line google-models-2026-06-01 -- pricing table",
+    'const mixed = ["gemini-2.0-flash", "gpt-4-0314"];',
+    'const trailing = "gpt-4-0314"; // sunsetscan-ignore-line',
+    'const decoy = "// sunsetscan-ignore-next-line";',
+    'const stillFlagged = "gpt-4-0314";',
+  ].join("\n");
+
+  const findings = scanSourceText(code, "src/suppressions.ts", { asOfDate: "2026-12-20" });
+  assert.deepEqual(
+    findings.map((f) => [f.line, f.matchedText]),
+    [
+      [4, "gpt-4-0314"],
+      [7, "gpt-4-0314"],
+    ],
+  );
+});
