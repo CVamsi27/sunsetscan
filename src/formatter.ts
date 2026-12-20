@@ -1,6 +1,6 @@
 import type { FailThreshold, RuleMatchKind, ScanFinding, ScanReport } from "./types.ts";
 
-export const PACKAGE_VERSION = "0.4.0";
+export const PACKAGE_VERSION = "0.4.1";
 
 interface SarifReportingDescriptor {
   id: string;
