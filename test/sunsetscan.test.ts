@@ -274,6 +274,28 @@ test("inline comment suppressions obey real AST comments and optional rule IDs",
   );
 });
 
+test("ignore-line suppresses findings after list commas on the same line", () => {
+  const code = [
+    "const table = [",
+    '  "gpt-4-0314", // sunsetscan-ignore-line',
+    '  "gpt-4-0314",',
+    "];",
+    "const options = {",
+    '  oldModel: "gpt-4-0314", // sunsetscan-ignore-line',
+    '  currentModel: "local-demo",',
+    "};",
+    "configure(",
+    '  "gpt-4-0314", "gemini-2.0-flash", // sunsetscan-ignore-line openai-retired-models -- local demo',
+    ");",
+  ].join("\n");
+
+  const findings = scanSourceText(code, "src/comma-suppressions.ts", { asOfDate: "2026-12-20" });
+  assert.deepEqual(findings.map((f) => [f.line, f.matchedText]), [
+    [3, "gpt-4-0314"],
+    [10, "gemini-2.0-flash"],
+  ]);
+});
+
 test("relative model endpoints retain the ID before an operation or query", () => {
   const code = [
     'const generate = "models/gemini-2.0-flash:generateContent";',
