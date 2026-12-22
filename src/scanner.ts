@@ -206,8 +206,9 @@ function collectConstStrings(sourceFile: ts.SourceFile): Map<string, string> {
 
 function collectInlineSuppressions(sourceFile: ts.SourceFile): Map<number, "*" | Set<string>> {
   const suppressions = new Map<number, "*" | Set<string>>();
-  const seenRanges = new Set<string>();
   const text = sourceFile.text;
+  if (!/sunsetscan-ignore-/i.test(text)) return suppressions;
+  const seenRanges = new Set<string>();
 
   const inspectRanges = (ranges: readonly ts.CommentRange[] | undefined): void => {
     if (!ranges) return;
@@ -245,7 +246,20 @@ function collectInlineSuppressions(sourceFile: ts.SourceFile): Map<number, "*" |
   const walk = (node: ts.Node): void => {
     inspectRanges(ts.getLeadingCommentRanges(text, node.getFullStart()));
     inspectRanges(ts.getTrailingCommentRanges(text, node.getEnd()));
-    ts.forEachChild(node, walk);
+    ts.forEachChild(node, walk, (nodes) => {
+      if (nodes.length > 1 || nodes.hasTrailingComma) {
+        // The AST walk skips list separators, but comments can follow those tokens.
+        const list = node.getChildren(sourceFile).find(
+          (child) => child.kind === ts.SyntaxKind.SyntaxList && child.pos === nodes.pos && child.end === nodes.end,
+        );
+        for (const child of list?.getChildren(sourceFile) ?? []) {
+          if (child.kind === ts.SyntaxKind.CommaToken) {
+            inspectRanges(ts.getTrailingCommentRanges(text, child.getEnd()));
+          }
+        }
+      }
+      for (const child of nodes) walk(child);
+    });
   };
   walk(sourceFile);
   return suppressions;
