@@ -20,7 +20,7 @@ Run this in a POSIX shell with Node 20+, npm and curl. It downloads four public 
     curl -fsSL "$raw/$old/packages/ai-commands/src/$file" -o "before/$file"
   done
   curl -fsSL "$raw/$new/packages/ai-commands/src/docs.ts" -o after/docs.ts
-  npm install --ignore-scripts --no-fund --no-audit @veillelabs/sunsetscan@0.4.2 typescript@5.9.3
+  npm install --ignore-scripts --no-fund --no-audit @veillelabs/sunsetscan@0.4.3 typescript@5.9.3
   scan=./node_modules/.bin/sunsetscan
   "$scan" before --as-of 2026-12-18 --fail-on none
   "$scan" before --as-of 2026-12-18 --write-baseline baseline.json
@@ -40,4 +40,4 @@ Expect four matches for `gpt-4o-mini-2024-07-18`, then a baseline comparison wit
 
 ## Try your own diff
 
-Run `npx --yes @veillelabs/sunsetscan@0.4.2 ./src --fail-on none` on a trusted project. Check one match against the provider documentation and your deployment. For a recurring check, copy [the advisory workflow](github-actions-review.yml) into `.github/workflows/sunset-review.yml`. It builds an in-memory baseline from the PR base on each run.
+Run `npx --yes @veillelabs/sunsetscan@0.4.3 ./src --fail-on none` on a trusted project. Check one match against the provider documentation and your deployment. For a recurring check, copy [the advisory workflow](github-actions-review.yml) into `.github/workflows/sunset-review.yml`. It builds an in-memory baseline from the PR base on each run.

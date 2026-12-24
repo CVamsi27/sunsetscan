@@ -21,7 +21,7 @@ npx @veillelabs/sunsetscan --list-rules
 Run this from a trusted JS or TS project. Replace `./src` with any supported source file or directory. Findings are advisory with `--fail-on none`. Invalid input still exits 2.
 
 ```sh
-npx --yes @veillelabs/sunsetscan@0.4.2 ./src --fail-on none
+npx --yes @veillelabs/sunsetscan@0.4.3 ./src --fail-on none
 ```
 
 **See a real migration.** [Replay the Supabase Ask AI change](examples/model-migration.md) against the pinned public revisions. Four matches across three files disappeared when one file changed and two were deleted. The replay uses the published CLI and makes no model API calls.
@@ -67,7 +67,7 @@ Scanned 2 file(s) with 37 rule(s) -> 3 finding(s)
 Use `-` to scan a single file from a pipe. This example works from any directory with Node 20 or newer.
 
 ```sh
-printf '%s\n' 'const model = "gpt-4-0314";' | npx --yes @veillelabs/sunsetscan@0.4.2 - --as-of 2026-12-17 --fail-on critical
+printf '%s\n' 'const model = "gpt-4-0314";' | npx --yes @veillelabs/sunsetscan@0.4.3 - --as-of 2026-12-17 --fail-on critical
 ```
 
 Expect `[EXPIRED] stdin.ts:1:` and exit 1. The CLI reads the entire stream as UTF-8 TypeScript (including plain JavaScript) and uses `stdin.ts` in reports and baselines. Use a file path for JSX or TSX. Empty, malformed or NUL-containing input exits 2. Directory ignores do not apply to a pipe.
@@ -88,7 +88,7 @@ npm install -D @veillelabs/sunsetscan
 For teams already using GitHub Code Scanning, the SARIF workflow takes an optional `.sunsetscan-baseline.json` and requests `security-events: write`. Use the reusable composite action or copy [examples/github-actions-sarif.yml](examples/github-actions-sarif.yml) into `.github/workflows/`.
 
 ```yaml
-- uses: CVamsi27/sunsetscan@v0.4.2
+- uses: CVamsi27/sunsetscan@v0.4.3
   with:
     path: .
     fail-on: critical
