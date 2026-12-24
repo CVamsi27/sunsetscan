@@ -303,6 +303,13 @@ export function scanSourceText(
   return scanFile(code, filePath, asOfDate, rules, compileRulePatterns(rules));
 }
 
+function isMisplacedHashbang(code: string, errorLine: number): boolean {
+  if (errorLine === 1) return false;
+  const lines = code.split(/\r?\n/);
+  const target = lines[errorLine - 1];
+  return typeof target === "string" && target.startsWith("#!");
+}
+
 function scanFile(
   code: string,
   filePath: string,
@@ -320,7 +327,22 @@ function scanFile(
   if (!parseDiagnostics) throw Error("TypeScript parser did not expose syntax diagnostics");
   if (parseDiagnostics.length) {
     const pos = sourceFile.getLineAndCharacterOfPosition(parseDiagnostics[0].start ?? 0);
-    throw Error("Cannot parse " + filePath + ":" + (pos.line + 1) + ":" + (pos.character + 1));
+    const line = pos.line + 1;
+    const column = pos.character + 1;
+    const location = filePath + ":" + line + ":" + column;
+    // A hashbang is only legal on line 1. Node and every ESM loader reject a
+    // file that puts `#!/usr/bin/env node` on a later line, so name the cause
+    // instead of reporting a bare parse failure.
+    if (column === 1 && isMisplacedHashbang(code, line)) {
+      throw Error(
+        "Cannot parse " +
+          location +
+          ": hashbang must be on line 1, found it on line " +
+          line +
+          " (this file cannot be executed by node)",
+      );
+    }
+    throw Error("Cannot parse " + location);
   }
   const findings: ScanFinding[] = [];
   const dedupe = new Set<string>();

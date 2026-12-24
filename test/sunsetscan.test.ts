@@ -361,3 +361,32 @@ test("literal template substitutions use the full model, path or header value", 
     [8, "gemini-2.0-flash"],
   ]);
 });
+
+test("scanDirectory names a misplaced hashbang as the parse failure cause", (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "sunsetscan-hashbang-"));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  fs.writeFileSync(
+    path.join(tmpDir, "misplaced.mjs"),
+    ["// leading comment", "#!/usr/bin/env node", "export const x = 1;", ""].join("\n"),
+  );
+
+  assert.throws(
+    () => scanDirectory(tmpDir, { asOfDate: "2026-04-01" }),
+    /hashbang must be on line 1, found it on line 2/,
+  );
+});
+
+test("scanDirectory accepts a hashbang on line 1", (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "sunsetscan-hashbang-ok-"));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  fs.writeFileSync(
+    path.join(tmpDir, "ok.mjs"),
+    ["#!/usr/bin/env node", "export const x = 1;", ""].join("\n"),
+  );
+
+  const report = scanDirectory(tmpDir, { asOfDate: "2026-04-01" });
+  assert.equal(report.filesScanned, 1);
+  assert.equal(report.findings.length, 0);
+});
