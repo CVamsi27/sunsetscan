@@ -1,3 +1,4 @@
+import { compareModelUses, modelRole, type ModelEditWarning, type ModelUse } from "./model-edits.ts";
 import { validateRules, validDate } from "./registry/validate.ts";
 import fs from "node:fs";
 import path from "node:path";
@@ -303,6 +304,24 @@ export function scanSourceText(
   return scanFile(code, filePath, asOfDate, rules, compileRulePatterns(rules));
 }
 
+/** Review one edit in memory without changing the inventory or baseline format. */
+export function reviewModelEdit(
+  before: string,
+  after: string,
+  filePath: string,
+  options: ScanOptions = {},
+): ModelEditWarning[] {
+  const date = toIsoDate(options.asOfDate);
+  const rules = resolveRules(options);
+  const patterns = compileRulePatterns(rules);
+  function collect(code: string): ModelUse[] {
+    const uses: ModelUse[] = [];
+    scanFile(code, filePath, date, rules, patterns, uses);
+    return uses;
+  }
+  return compareModelUses(collect(before), collect(after));
+}
+
 function isMisplacedHashbang(code: string, errorLine: number): boolean {
   if (errorLine === 1) return false;
   const lines = code.split(/\r?\n/);
@@ -316,6 +335,7 @@ function scanFile(
   asOfDate: string,
   rules: DeprecationRule[],
   compiledPatterns: ReadonlyMap<string, RegExp>,
+  modelUses?: ModelUse[],
 ): ScanFinding[] {
   const sourceFile = ts.createSourceFile(filePath, code, ts.ScriptTarget.Latest, true);
 
@@ -349,7 +369,7 @@ function scanFile(
   const constStrings = collectConstStrings(sourceFile);
   const suppressions = collectInlineSuppressions(sourceFile);
 
-  function addFinding(rule: DeprecationRule, node: ts.Node, matchedText: string): void {
+  function addFinding(rule: DeprecationRule, node: ts.Node, matchedText: string): ScanFinding | undefined {
     const pos = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
     const line = pos.line + 1;
     const column = pos.character + 1;
@@ -364,7 +384,7 @@ function scanFile(
     dedupe.add(key);
 
     const { daysUntilSunset, urgency } = computeUrgency(rule.sunsetDate, asOfDate);
-    findings.push({
+    const finding: ScanFinding = {
       ruleId: rule.id,
       provider: rule.provider,
       kind: rule.kind,
@@ -379,7 +399,9 @@ function scanFile(
       message: rule.message,
       referenceUrl: rule.referenceUrl,
       reviewedOn: rule.reviewedOn,
-    });
+    };
+    findings.push(finding);
+    return finding;
   }
 
   function checkApiVersion(propName: string, rawVal: string, node: ts.Node): void {
@@ -408,7 +430,10 @@ function scanFile(
       if (rule.kind === "model_id") {
         for (const candidate of modelCandidates) {
           if (rule.values?.includes(candidate)) {
-            addFinding(rule, node, candidate);
+            const finding = addFinding(rule, node, candidate);
+            if (modelUses && finding && candidate === text) {
+              modelUses.push({ finding, role: modelRole(node, rule.provider) });
+            }
           }
         }
       } else if (rule.kind === "string_pattern") {

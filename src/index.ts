@@ -1,3 +1,4 @@
+export type { ModelEditWarning } from "./model-edits.ts";
 export { compareBaseline, createBaseline, type Baseline } from "./baseline.ts";
 export {
   PACKAGE_VERSION,
@@ -10,6 +11,7 @@ export { EXAMPLE_RULES } from "./registry/examples.ts";
 export { DEFAULT_RULES, REVIEWED_ON } from "./registry/default-rules.ts";
 export {
   computeUrgency,
+  reviewModelEdit,
   scanDirectory,
   scanSourceText,
 } from "./scanner.ts";

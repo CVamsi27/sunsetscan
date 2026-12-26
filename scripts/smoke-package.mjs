@@ -1,7 +1,7 @@
 import { verifyReview } from "./smoke-review.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -26,6 +26,7 @@ try {
     "cli",
     "formatter",
     "index",
+    "model-edits",
     "registry/default-rules",
     "registry/examples",
     "registry/validate",
@@ -59,7 +60,9 @@ try {
   assert.match(piped, /\[EXPIRED\] stdin\.ts:1:/);
   run(aliasBin, ["-"], 2);
   const source =
-    'import { scanSourceText } from "@veillelabs/sunsetscan"; const rows=scanSourceText(\'const model="gpt-4-0314";\',"file.ts"); if (rows.length!==1) throw Error("missing finding");';
+    'import { reviewModelEdit, scanSourceText } from "@veillelabs/sunsetscan"; const rows=scanSourceText(\'const model="gpt-4-0314";\',"file.ts"); if (rows.length!==1) throw Error("missing finding");' +
+    'const [edit] = reviewModelEdit("", \'openai("gpt-4-0314")\', "file.ts");' +
+    'if (edit.role !== "provider-call") throw Error("missing model edit");';
   writeFileSync(join(dir, "client.ts"), 'const m="gpt-4-0314";');
   writeFileSync(join(dir, "ignored-fixture.ts"), 'const m="gemini-1.5-pro-001";');
   const report = run(bin, [".", "--ignore", "ignored-fixture.ts", "--format", "json", "--as-of", "2026-12-15"], 1);
@@ -80,6 +83,17 @@ try {
     "consumer.mts",
   ]);
   run(process.execPath, ["consumer.mjs"]);
+  copyFileSync("examples/review-model-edit.mjs", join(dir, "review.mjs"));
+  const review = (before, after, expected) =>
+    run(process.execPath, ["review.mjs"], expected, dir, JSON.stringify({ before, after, filePath: "client.ts" }));
+  const fixture = 'const example = "gpt-4-0314";';
+  const moved = 'const model = env.MODEL ?? "gpt-4-0314";';
+  assert.deepEqual(JSON.parse(review(fixture, "\n" + fixture, 0)), []);
+  const warnings = review(fixture, moved, 1);
+  assert.equal(JSON.parse(warnings)[0].change, "role-changed");
+  assert.doesNotMatch(warnings, /gpt-4-0314/);
+  review("(", moved, 2);
+  review(undefined, moved, 2);
   verifyReview(dir);
   console.log(
     "Verified packed contents, isolated install, CLI exit codes, declarations and library",

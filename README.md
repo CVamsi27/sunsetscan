@@ -72,6 +72,26 @@ printf '%s\n' 'const model = "gpt-4-0314";' | npx --yes @veillelabs/sunsetscan@0
 
 Expect `[EXPIRED] stdin.ts:1:` and exit 1. The CLI reads the entire stream as UTF-8 TypeScript (including plain JavaScript) and uses `stdin.ts` in reports and baselines. Use a file path for JSX or TSX. Empty, malformed or NUL-containing input exits 2. Directory ignores do not apply to a pipe.
 
+## Review a model change on save
+
+The experimental `reviewModelEdit(before, after, filePath, options?)` library API is available in this checkout after `npm run build`. The published 0.4.3 CLI keeps its existing inventory and baseline behavior.
+
+Pass the previous and current text of the **same file** and its relative JS, JSX, TS or TSX filename. An editor can keep the module loaded and call it after each completed write. For a single local or CI check, run the [stdin example](examples/review-model-edit.mjs) from this checkout.
+
+```sh
+node examples/review-model-edit.mjs <<'JSON'
+{"filePath":"route.ts","before":"const example = 'gpt-4-0314'","after":"const model = env.MODEL ?? 'gpt-4-0314'"}
+JSON
+```
+
+Expect one `role-changed` fallback warning and exit 1. An unchanged use or a line move returns `[]` and exits 0. A missing revision or parse error exits 2. Use an explicit empty string for the previous text of a new file. The example reads JSON only and leaves the source untouched.
+
+The API compares counts of exact registered IDs by rule and syntax role. It reserves unchanged uses first. It reports new model-related `??` and `||` fallbacks, defaults for parameters named `model` or `modelId`, literal `model` fields, and first arguments to provider-named clients such as `openai(...)` or `google.languageModel(...)`. It respects inline suppressions. Warnings include location, provider, sunset date, urgency and a suggested check. They omit source text and matched literals.
+
+These are syntax hints. Client names can be shadowed and fixtures can look like production requests. Aliases, routing prefixes, dynamic values and data flow across variables need separate review. Check the resolved endpoint and rerun your evaluations before changing a model.
+
+To measure warm latency locally with Node 24+, run `node scripts/benchmark-model-edits.ts`. It checks 100 synthetic edits of 500-line files after ten warmups. It excludes process startup and editor overhead.
+
 ## Quick start
 
 ```sh
