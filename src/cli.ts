@@ -27,6 +27,7 @@ export interface ParsedCliArgs {
   outputPath?: string;
   updateBaseline: boolean;
   ignorePaths: string[];
+  stdinFilename?: string;
   asOfDate: string | undefined;
   listRules: boolean;
   examples: boolean;
@@ -62,6 +63,7 @@ Options:
   --ignore <path>                      Skip directory or relative path prefix (repeatable)
   --registry <file.json>               Append custom JSON DeprecationRule[] definitions
   --registry-only <file.json>          Use only your reviewed rules (no examples)
+  --stdin-filename <path>              Give piped source a relative JS/TS path for parsing and reports
   --as-of <YYYY-MM-DD>                 Evaluate sunset proximity as of date (default: today)
   --examples                           Include unverified illustrative rules
   --list-rules                         Print enabled rules and sources
@@ -81,6 +83,7 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
   let outputPath: string | undefined;
   let updateBaseline = false;
   const ignorePaths: string[] = [];
+  let stdinFilename: string | undefined;
   let asOfDate: string | undefined;
   let listRules = false;
   let examples = false;
@@ -185,6 +188,12 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
       i = next;
       continue;
     }
+    if (arg === "--stdin-filename" || arg.startsWith("--stdin-filename=")) {
+      if (stdinFilename !== undefined) throw new Error("Choose one --stdin-filename");
+      if (arg.includes("=")) stdinFilename = arg.slice("--stdin-filename=".length);
+      else [stdinFilename, i] = takeValue(arg, i);
+      continue;
+    }
     if (arg === "--as-of") {
       const [val, nextI] = takeValue(arg, i);
       asOfDate = val;
@@ -213,6 +222,7 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
     outputPath,
     updateBaseline,
     ignorePaths,
+    ...(stdinFilename !== undefined && { stdinFilename }),
     asOfDate,
     listRules,
     examples,
@@ -263,8 +273,11 @@ export function runCli(argv: string[]): number {
   if (parsed.targetDir === "-" && parsed.ignorePaths.length) {
     throw new Error("--ignore only applies to directory scans");
   }
+  if (parsed.stdinFilename !== undefined && parsed.targetDir !== "-") {
+    throw new Error("--stdin-filename requires piped input (-)");
+  }
   const full = parsed.targetDir === "-"
-    ? scanStdin(fs.readFileSync(0), options)
+    ? scanStdin(fs.readFileSync(0), options, parsed.stdinFilename)
     : scanDirectory(parsed.targetDir, { ...options, ignorePaths: parsed.ignorePaths });
 
   if (!full.filesScanned) throw new Error("No supported source files found");

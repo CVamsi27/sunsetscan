@@ -640,10 +640,14 @@ function decodeSource(bytes: Uint8Array, file: string): string {
   }
 }
 
-export function scanStdin(bytes: Uint8Array, options: ScanOptions = {}): ScanReport {
-  const name = "stdin.ts";
+export function scanStdin(bytes: Uint8Array, options: ScanOptions = {}, name = "stdin.ts"): ScanReport {
+  if (/[\\:\x00-\x1f\x7f]/.test(name) ||
+      name.split("/").some((part) => !part || part === "." || part === "..") ||
+      !DEFAULT_EXTENSIONS.has(path.extname(name).toLowerCase())) {
+    throw Error("Expected a relative JS or TS path for --stdin-filename");
+  }
   const code = decodeSource(bytes, name);
-  if (!code.trim() || code.includes("\0")) throw Error("Expected nonempty source in stdin.ts");
+  if (!code.trim() || code.includes("\0")) throw Error("Expected nonempty source in " + name);
   const asOfDate = toIsoDate(options.asOfDate);
   const rules = resolveRules(options);
   const findings = scanFile(code, name, asOfDate, rules, compileRulePatterns(rules));

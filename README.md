@@ -70,7 +70,7 @@ Use `-` to scan a single file from a pipe. This example works from any directory
 printf '%s\n' 'const model = "gpt-4-0314";' | npx --yes @veillelabs/sunsetscan@0.4.3 - --as-of 2026-12-17 --fail-on critical
 ```
 
-Expect `[EXPIRED] stdin.ts:1:` and exit 1. The CLI reads the entire stream as UTF-8 TypeScript (including plain JavaScript) and uses `stdin.ts` in reports and baselines. Use a file path for JSX or TSX. Empty, malformed or NUL-containing input exits 2. Directory ignores do not apply to a pipe.
+Expect `[EXPIRED] stdin.ts:1:` and exit 1. The CLI reads the entire stream as UTF-8 TypeScript (including plain JavaScript) and uses `stdin.ts` in reports and baselines. For an unsaved editor buffer, pipe the contents to `node src/cli.ts - --stdin-filename src/Panel.tsx --format sarif`. The relative name selects the parser and labels reports and baselines. The scanner never opens that path. Empty, malformed or NUL-containing input exits 2. Directory ignores do not apply to a pipe.
 
 ## Quick start
 
