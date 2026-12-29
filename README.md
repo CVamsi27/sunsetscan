@@ -124,6 +124,21 @@ The default registry includes selected exact model IDs from [OpenAI](https://dev
 
 SunsetScan joins literal strings connected by `+` before matching models, paths and header values. For example, `"gemini-2.0-flash" + "-lite"` yields one match for `gemini-2.0-flash-lite`. Untagged template strings with literal string substitutions also resolve to a single value. For dynamic expressions, it scans the static pieces individually without running the code.
 
+### Check JSON model configuration
+
+In this source revision, scan a specific agent manifest or a folder of configurations before changing a model default.
+
+```sh
+node src/cli.ts config/agent.json --include-json --fail-on critical
+node src/cli.ts config --include-json --ignore fixtures --format sarif
+```
+
+Filesystem scans keep the existing extensions unless you pass `--include-json` or `{ includeJson: true }` to `scanDirectory`. The flag adds strict JSON files alongside the usual source files. Scope the target to avoid scanning unrelated locks, generated reports or rule registries. Use `--ignore` for files that allow comments or trailing commas. Invalid JSON stops the CLI with exit 2. Piped input does not accept this flag.
+
+JSON string values in nested objects and arrays are checked. Object keys alone do not trigger model matches. Property names still guide API version rules. A literal may describe an example or an alias. Confirm the provider and request path before changing a live route.
+
+For example, the [OpenAI speech migration guide](https://developers.openai.com/api/docs/guides/text-to-speech) requires a switch from the Speech endpoint to the Realtime API. The January 6 rule flags this constraint. Check voice support and output encoding before passing the new audio to an existing player or storage bucket.
+
 Directory scans cover `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs` and `.cjs`. They skip symlink entries and directories named `node_modules`, `.git`, `dist`, `build`, `coverage`, `.next`, `.nuxt`, `.svelte-kit`, `.turbo`, `out` and `.vercel`. Pass repeatable `--ignore <path>` flags (or `ignorePaths` in `ScanOptions`) to skip additional directories, files, or relative path prefixes. `model_id` checks also match provider-prefixed literals (`openai/gpt-4o`, `anthropic:claude-...`, `models/text-embedding-004`) and REST paths such as `models/text-embedding-004:embedContent` or `/v1beta/models/gemini-2.0-flash:generateContent`. Model path matching ignores query strings and fragments. `api_version` rules inspect object properties (including computed literal names and `as const` / `satisfies` assertions), unambiguous single-file `const` string aliases, `headers.set` / `headers.append` / `setHeader` calls (including literal bracket access), header pairs in `new Headers([...])` and `headers: [...]`, and bracket assignments (`headers["X-GitHub-Api-Version"] = "..."`). Suppress intentional exceptions (such as historical pricing tables) with real AST comments `// sunsetscan-ignore-next-line [rule-id ...] -- reason` or `// sunsetscan-ignore-line [rule-id ...] -- reason`. A directly supplied unsupported file, invalid UTF-8 or a TypeScript parser error stops the CLI with exit 2. A directory without supported files also stops the CLI. Syntax checks do not perform type checking.
 
 Custom string rules include only the matched part of a literal or method chain in reports. Review existing baselines after upgrading because this changes some fingerprints. A broad regex can still include sensitive text. Keep reports private.

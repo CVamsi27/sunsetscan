@@ -317,7 +317,19 @@ function scanFile(
   rules: DeprecationRule[],
   compiledPatterns: ReadonlyMap<string, RegExp>,
 ): ScanFinding[] {
-  const sourceFile = ts.createSourceFile(filePath, code, ts.ScriptTarget.Latest, true);
+  const json = path.extname(filePath).toLowerCase() === ".json";
+  if (json) {
+    // The TypeScript parser also accepts comments and trailing commas.
+    // Do not forward JSON.parse errors, which may contain source fragments.
+    try {
+      JSON.parse(code);
+    } catch {
+      throw Error("Cannot parse " + filePath);
+    }
+  }
+  const sourceFile = ts.createSourceFile(
+    filePath, code, ts.ScriptTarget.Latest, true, json ? ts.ScriptKind.JSON : undefined,
+  );
 
   // TypeScript returns a recovery tree even for truncated or invalid input.
   // Require diagnostics to be available before reporting a successful scan.
@@ -468,6 +480,12 @@ function scanFile(
       }
     }
 
+    if (json && ts.isPropertyAssignment(node)) {
+      // A model catalog key can name a disabled route. Scan values only.
+      visit(node.initializer);
+      return;
+    }
+
     if (ts.isCallExpression(node)) {
       const chain = getPropertyChain(node.expression);
       if (chain) {
@@ -609,7 +627,8 @@ export function scanDirectory(rootDir: string, options: ScanOptions = {}): ScanR
   const ignorePaths = normalizeIgnorePaths(options.ignorePaths);
   const extensions = options.extensions
     ? new Set(options.extensions.map((ext) => (ext.startsWith(".") ? ext : `.${ext}`)))
-    : DEFAULT_EXTENSIONS;
+    : new Set(DEFAULT_EXTENSIONS);
+  if (options.includeJson) extensions.add(".json");
 
   const files: string[] = [];
   const stat = fs.statSync(resolvedRoot);

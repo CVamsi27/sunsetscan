@@ -27,6 +27,7 @@ export interface ParsedCliArgs {
   outputPath?: string;
   updateBaseline: boolean;
   ignorePaths: string[];
+  includeJson: boolean;
   asOfDate: string | undefined;
   listRules: boolean;
   examples: boolean;
@@ -59,6 +60,7 @@ Options:
   --write-baseline <file.json>         Save current findings to a new file and exit 0
   --update-baseline <file.json>        Atomically write or update baseline file and exit 0
   --baseline <file.json>               Report only new and escalated findings
+  --include-json                       Include strict JSON configuration files
   --ignore <path>                      Skip directory or relative path prefix (repeatable)
   --registry <file.json>               Append custom JSON DeprecationRule[] definitions
   --registry-only <file.json>          Use only your reviewed rules (no examples)
@@ -81,6 +83,7 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
   let outputPath: string | undefined;
   let updateBaseline = false;
   const ignorePaths: string[] = [];
+  let includeJson = false;
   let asOfDate: string | undefined;
   let listRules = false;
   let examples = false;
@@ -129,6 +132,10 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
         baselinePath = value;
       }
       i = next;
+      continue;
+    }
+    if (arg === "--include-json") {
+      includeJson = true;
       continue;
     }
     if (arg === "--ignore" || arg.startsWith("--ignore=")) {
@@ -213,6 +220,7 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
     outputPath,
     updateBaseline,
     ignorePaths,
+    includeJson,
     asOfDate,
     listRules,
     examples,
@@ -260,12 +268,14 @@ export function runCli(argv: string[]): number {
     return 0;
   }
   const options = { asOfDate: parsed.asOfDate, rulesOverride: rules };
+  if (parsed.targetDir === "-" && parsed.includeJson)
+    throw new Error("--include-json requires a filesystem target");
   if (parsed.targetDir === "-" && parsed.ignorePaths.length) {
     throw new Error("--ignore only applies to directory scans");
   }
   const full = parsed.targetDir === "-"
     ? scanStdin(fs.readFileSync(0), options)
-    : scanDirectory(parsed.targetDir, { ...options, ignorePaths: parsed.ignorePaths });
+    : scanDirectory(parsed.targetDir, { ...options, ignorePaths: parsed.ignorePaths, includeJson: parsed.includeJson });
 
   if (!full.filesScanned) throw new Error("No supported source files found");
   if (parsed.outputPath) {
