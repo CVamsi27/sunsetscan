@@ -39,6 +39,8 @@ export interface ScanOptions {
   extensions?: string[];
   /** Include strict JSON configuration files in filesystem scans. */
   includeJson?: boolean;
+  /** Include .json and .jsonc files with optional line or block comments. */
+  includeJsonc?: boolean;
   /** Relative path prefixes or directory/file names to skip during directory scans. */
   ignorePaths?: string[];
 }

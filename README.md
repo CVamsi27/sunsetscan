@@ -133,7 +133,9 @@ node src/cli.ts config/agent.json --include-json --fail-on critical
 node src/cli.ts config --include-json --ignore fixtures --format sarif
 ```
 
-Filesystem scans keep the existing extensions unless you pass `--include-json` or `{ includeJson: true }` to `scanDirectory`. The flag adds strict JSON files alongside the usual source files. Scope the target to avoid scanning unrelated locks, generated reports or rule registries. Use `--ignore` for files that allow comments or trailing commas. Invalid JSON stops the CLI with exit 2. Piped input does not accept this flag.
+Filesystem scans keep the existing extensions unless you pass `--include-json` or `{ includeJson: true }` to `scanDirectory`. The flag adds strict JSON files alongside the usual source files. Scope the target to avoid scanning unrelated locks, generated reports or rule registries. Invalid JSON stops the CLI with exit 2. These flags require a filesystem target.
+
+For settings such as .NET `appsettings.json`, use `--include-jsonc` or `{ includeJsonc: true }`. This includes both `.json` and `.jsonc` and allows line comments, block comments and trailing commas in either extension. It takes precedence over `--include-json`. Comments are excluded from literal matches. Unquoted keys, empty array slots and unterminated comments are rejected.
 
 JSON string values in nested objects and arrays are checked. Object keys alone do not trigger model matches. Property names still guide API version rules. A literal may describe an example or an alias. Confirm the provider and request path before changing a live route.
 

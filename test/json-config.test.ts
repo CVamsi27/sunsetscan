@@ -73,3 +73,48 @@ test("API version rules check JSON properties even when keys are ignored as mode
   const hits = scanSourceText('{"headers":{"X-GitHub-Api-Version":"2022-11-28"}}', "agent.json");
   assert.deepEqual(hits.map(r => [r.provider, r.kind]), [["github", "api_version"]]);
 });
+
+test("commented settings keep positions and ignore commented model options", () => {
+  const code = `{
+    // "disabled": "gpt-4-0314",
+    "url": "https://example.invalid/feeds/*literal*/",
+    "nested": /* old "gpt-4-0314" */ {
+      "model": "tts-1" // "tts-1-hd"
+    }
+  }`;
+  const hits = scanSourceText(code, "appsettings.json", { includeJsonc: true });
+  assert.deepEqual(hits.map(r => [r.line, r.column, r.matchedText]), [[5, 16, "tts-1"]]);
+});
+
+test("comment support never repairs broken JSON or exposes its contents", () => {
+  for (const input of ['{} /* private', '{"x": 1/*private*/2}', '{"x":"private",,}', '{"private": }', '[,]', '{,}', '[1,,]']) {
+    assert.throws(() => scanSourceText(input, "agent.jsonc", { includeJsonc: true }),
+      /^Error: Cannot parse agent\.jsonc$/);
+  }
+});
+
+test("CLI keeps JSON strict unless explicitly scanning commented JSON", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "sunset-jsonc-"));
+  t.after(() => rmSync(dir, { recursive: true }));
+  writeFileSync(join(dir, "agent.jsonc"), '{/*old*/"id":"tts-1"}');
+  writeFileSync(join(dir, "appsettings.json"), '{"id":"tts-1-hd" // note\n}');
+  const run = (arg: string) => spawnSync(process.execPath,
+    ["src/cli.ts", dir, arg, "--format=json", "--fail-on=none"], { encoding: "utf8" });
+  assert.equal(run("--include-json").status, 2);
+  const res = run("--include-jsonc");
+  assert.equal(res.status, 0);
+  const report = JSON.parse(res.stdout);
+  assert.equal(report.filesScanned, 2);
+  assert.deepEqual(report.findings.map((r: { matchedText: string }) => r.matchedText), ["tts-1", "tts-1-hd"]);
+});
+
+test("commented configs support trailing commas without changing quoted punctuation", () => {
+  const input = `{
+    "literal": "not JSON ,} or ,]",
+    "fallback": ["gpt-4-0314", /* retain first */ ],
+    "other": {"model": "tts-1",}, // last entry
+  }`;
+  assert.throws(() => scanSourceText(input, "config.json"), /Cannot parse/);
+  const matches = scanSourceText(input, "config.json", { includeJsonc: true });
+  assert.deepEqual(matches.map(r => [r.line, r.matchedText]), [[3, "gpt-4-0314"], [4, "tts-1"]]);
+});
