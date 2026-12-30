@@ -32,6 +32,8 @@ export interface DeprecationRule {
   reviewedOn?: string;
 }
 
+export type ModelContext = "setting" | "option" | "list" | "record" | "unknown";
+
 export interface ScanOptions {
   asOfDate?: string;
   extraRules?: DeprecationRule[];
@@ -41,6 +43,8 @@ export interface ScanOptions {
   includeJson?: boolean;
   /** Include .json and .jsonc files with optional line or block comments. */
   includeJsonc?: boolean;
+  /** Report JSON model options without failing the urgency threshold. */
+  advisoryModelOptions?: boolean;
   /** Relative path prefixes or directory/file names to skip during directory scans. */
   ignorePaths?: string[];
 }
@@ -53,6 +57,9 @@ export interface ScanFinding {
   line: number;
   column: number;
   matchedText: string;
+  /** Structural hint for JSON model IDs only, never proof of a runtime call. */
+  modelContext?: ModelContext;
+  advisory?: true;
   sunsetDate: string;
   daysUntilSunset: number;
   urgency: UrgencyLevel;

@@ -16,6 +16,7 @@ export {
 export type {
   DeprecationRule,
   FailThreshold,
+  ModelContext,
   RuleMatchKind,
   ScanFinding,
   ScanOptions,
