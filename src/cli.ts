@@ -30,6 +30,7 @@ export interface ParsedCliArgs {
   stdinFilename?: string;
   includeJson: boolean;
   includeJsonc: boolean;
+  advisoryModelOptions: boolean;
   asOfDate: string | undefined;
   listRules: boolean;
   examples: boolean;
@@ -64,6 +65,7 @@ Options:
   --baseline <file.json>               Report only new and escalated findings
   --include-json                       Include strict JSON configuration files
   --include-jsonc                      Include .json and .jsonc with optional comments
+  --advisory-model-options             Keep JSON model choices in reports without failing CI
   --ignore <path>                      Skip directory or relative path prefix (repeatable)
   --registry <file.json>               Append custom JSON DeprecationRule[] definitions
   --registry-only <file.json>          Use only your reviewed rules (no examples)
@@ -90,6 +92,7 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
   let stdinFilename: string | undefined;
   let includeJson = false;
   let includeJsonc = false;
+  let advisoryModelOptions = false;
   let asOfDate: string | undefined;
   let listRules = false;
   let examples = false;
@@ -138,6 +141,10 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
         baselinePath = value;
       }
       i = next;
+      continue;
+    }
+    if (arg === "--advisory-model-options") {
+      advisoryModelOptions = true;
       continue;
     }
     if (arg === "--include-jsonc") {
@@ -239,6 +246,7 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
     ...(stdinFilename !== undefined && { stdinFilename }),
     includeJson,
     includeJsonc,
+    advisoryModelOptions,
     asOfDate,
     listRules,
     examples,
@@ -285,6 +293,8 @@ export function runCli(argv: string[]): number {
       }
     return 0;
   }
+  if (parsed.advisoryModelOptions && !parsed.includeJson && !parsed.includeJsonc)
+    throw new Error("--advisory-model-options requires --include-json or --include-jsonc");
   const options = { asOfDate: parsed.asOfDate, rulesOverride: rules };
   if (parsed.targetDir === "-" && (parsed.includeJson || parsed.includeJsonc))
     throw new Error("JSON discovery requires a filesystem target");
@@ -301,6 +311,7 @@ export function runCli(argv: string[]): number {
         ignorePaths: parsed.ignorePaths,
         includeJson: parsed.includeJson,
         includeJsonc: parsed.includeJsonc,
+        advisoryModelOptions: parsed.advisoryModelOptions,
       });
 
   if (!full.filesScanned) throw new Error("No supported source files found");
