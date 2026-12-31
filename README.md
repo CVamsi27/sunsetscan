@@ -21,7 +21,7 @@ npx @veillelabs/sunsetscan --list-rules
 Run this from a trusted JS or TS project. Replace `./src` with any supported source file or directory. Findings are advisory with `--fail-on none`. Invalid input still exits 2.
 
 ```sh
-npx --yes @veillelabs/sunsetscan@0.4.3 ./src --fail-on none
+npx --yes @veillelabs/sunsetscan@0.5.0 ./src --fail-on none
 ```
 
 **See a real migration.** [Replay the Supabase Ask AI change](examples/model-migration.md) against the pinned public revisions. Four matches across three files disappeared when one file changed and two were deleted. The replay uses the published CLI and makes no model API calls.
@@ -67,10 +67,10 @@ Scanned 2 file(s) with 37 rule(s) -> 3 finding(s)
 Use `-` to scan a single file from a pipe. This example works from any directory with Node 20 or newer.
 
 ```sh
-printf '%s\n' 'const model = "gpt-4-0314";' | npx --yes @veillelabs/sunsetscan@0.4.3 - --as-of 2026-12-17 --fail-on critical
+printf '%s\n' 'const model = "gpt-4-0314";' | npx --yes @veillelabs/sunsetscan@0.5.0 - --as-of 2026-12-17 --fail-on critical
 ```
 
-Expect `[EXPIRED] stdin.ts:1:` and exit 1. The CLI reads the entire stream as UTF-8 TypeScript (including plain JavaScript) and uses `stdin.ts` in reports and baselines. For an unsaved editor buffer, pipe the contents to `node src/cli.ts - --stdin-filename src/Panel.tsx --format sarif`. The relative name selects the parser and labels reports and baselines. The scanner never opens that path. Empty, malformed or NUL-containing input exits 2. Directory ignores do not apply to a pipe.
+Expect `[EXPIRED] stdin.ts:1:` and exit 1. The CLI reads the entire stream as UTF-8 TypeScript (including plain JavaScript) and uses `stdin.ts` in reports and baselines. For an unsaved editor buffer, pipe the contents to `npx --yes @veillelabs/sunsetscan@0.5.0 - --stdin-filename src/Panel.tsx --format sarif`. The relative name selects the parser and labels reports and baselines. The scanner never opens that path. Empty, malformed or NUL-containing input exits 2. Directory ignores do not apply to a pipe.
 
 ## Quick start
 
@@ -88,7 +88,7 @@ npm install -D @veillelabs/sunsetscan
 For teams already using GitHub Code Scanning, the SARIF workflow takes an optional `.sunsetscan-baseline.json` and requests `security-events: write`. Use the reusable composite action or copy [examples/github-actions-sarif.yml](examples/github-actions-sarif.yml) into `.github/workflows/`.
 
 ```yaml
-- uses: CVamsi27/sunsetscan@v0.4.3
+- uses: CVamsi27/sunsetscan@v0.5.0
   with:
     path: .
     fail-on: critical
@@ -101,19 +101,19 @@ Follow [the release checklist](RELEASE.md) for deployment, verification and roll
 
 ## Verify an OpenAI speech migration offline
 
-This source revision adds a separate trace check. A source scan can stop finding a retiring ID after a rename while the application still calls the old endpoint. [OpenAI's speech guide](https://developers.openai.com/api/docs/guides/text-to-speech) lists January 6, 2027 for the old models. Its recommended replacement, `gpt-realtime-2.1-mini`, uses Realtime.
+Use the separate trace check before shipping a speech migration. A source scan can stop finding a retiring ID after a rename while the application still calls the old endpoint. [OpenAI's speech guide](https://developers.openai.com/api/docs/guides/text-to-speech) lists January 6, 2027 for the old models. Its recommended replacement, `gpt-realtime-2.1-mini`, uses Realtime.
 
-From this checkout with Node 24+, try a model-only edit. The command prints a JSON report with `wrong-endpoint` and exits 1.
+With Node 20 or later, try a model-only edit. The command prints a JSON report with `wrong-endpoint` and exits 1.
 
 ```sh
 echo '[{"method":"POST","url":"https://api.openai.com/v1/audio/speech","model":"gpt-realtime-2.1-mini"}]' \
-  | node src/cli.ts --verify-speech -
+  | npx --yes @veillelabs/sunsetscan@0.5.0 --verify-speech -
 ```
 
 The next fixture uses one response with two synthetic PCM16 samples. It exits 0. Change `completed` to `cancelled` and the check flags a partial output.
 
 ```sh
-node src/cli.ts --verify-speech - <<'JSON'
+npx --yes @veillelabs/sunsetscan@0.5.0 --verify-speech - <<'JSON'
 [{
   "url": "wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1-mini",
   "publishedPcmBytes": 4,
@@ -165,11 +165,11 @@ SunsetScan joins literal strings connected by `+` before matching models, paths 
 
 ### Check JSON model configuration
 
-In this source revision, scan a specific agent manifest or a folder of configurations before changing a model default.
+Scan a specific agent manifest or a folder of configurations before changing a model default.
 
 ```sh
-node src/cli.ts config/agent.json --include-json --fail-on critical
-node src/cli.ts config --include-json --ignore fixtures --format sarif
+npx --yes @veillelabs/sunsetscan@0.5.0 config/agent.json --include-json --fail-on critical
+npx --yes @veillelabs/sunsetscan@0.5.0 config --include-json --ignore fixtures --format sarif
 ```
 
 Filesystem scans keep the existing extensions unless you pass `--include-json` or `{ includeJson: true }` to `scanDirectory`. The flag adds strict JSON files alongside the usual source files. Scope the target to avoid scanning unrelated locks, generated reports or rule registries. Invalid JSON stops the CLI with exit 2. These flags require a filesystem target.
@@ -180,11 +180,11 @@ JSON string values in nested objects and arrays are checked. Object keys alone d
 
 #### Review selected models separately from choices
 
-A menu can repeat the same ID in its choices and its saved value. For example, in this source revision try the following with Node 24 or later.
+A menu can repeat the same ID in its choices and its saved value. Try this with Node 20 or later.
 
 ```sh
 printf '%s\n' '{"model":{"options":[{"name":"gpt-4-0314"}],"value":[{"name":"gpt-4-0314"}]}}' > menu.json
-node src/cli.ts menu.json --include-json --advisory-model-options --format json
+npx --yes @veillelabs/sunsetscan@0.5.0 menu.json --include-json --advisory-model-options --format json
 ```
 
 Both matches appear. The first is advisory. The second still exits 1 at the default threshold. Replace only the saved value with a supported ID and the remaining choice stays visible while the command exits 0.
