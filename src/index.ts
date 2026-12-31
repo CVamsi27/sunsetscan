@@ -16,9 +16,11 @@ export {
 export type {
   DeprecationRule,
   FailThreshold,
+  ModelContext,
   RuleMatchKind,
   ScanFinding,
   ScanOptions,
   ScanReport,
   UrgencyLevel,
 } from "./types.ts";
+export { verifySpeechMigration, type SpeechReport, type SpeechResult } from "./speech.ts";

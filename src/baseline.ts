@@ -23,6 +23,9 @@ function fingerprint(finding: ScanFinding) {
         finding.ruleId,
         finding.sunsetDate,
         finding.matchedText,
+        // A selector can replace an option without increasing the match count.
+        // Preserve existing keys for all other rule kinds and JS/TS sources.
+        ...(finding.modelContext ? [finding.modelContext] : []),
       ]),
     )
     .digest("hex");

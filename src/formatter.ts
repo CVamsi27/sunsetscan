@@ -1,6 +1,6 @@
 import type { FailThreshold, RuleMatchKind, ScanFinding, ScanReport } from "./types.ts";
 
-export const PACKAGE_VERSION = "0.4.3";
+export const PACKAGE_VERSION = "0.5.0";
 
 interface SarifReportingDescriptor {
   id: string;
@@ -46,6 +46,8 @@ export function formatTextReport(report: ScanReport): string {
       `[${f.urgency.toUpperCase()}] ${f.filePath}:${f.line}:${f.column} (${f.ruleId} · ${timing})`,
     );
     lines.push(`  Matched: ${f.matchedText}`);
+    if (f.modelContext)
+      lines.push(`  JSON model: ${f.modelContext}${f.advisory ? " (advisory)" : ""}`);
     lines.push(`  Why: ${f.message}`);
     lines.push(`  Fix: ${f.replacement}`);
     if (f.referenceUrl)
@@ -121,8 +123,10 @@ export function formatSarifReport(report: ScanReport): string {
             referenceUrl: f.referenceUrl,
             reviewedOn: f.reviewedOn,
             sunsetDate: f.sunsetDate,
+            modelContext: f.modelContext,
+            advisory: f.advisory,
           },
-          level: mapUrgencyToSarifLevel(f.urgency),
+          level: f.advisory ? "note" : mapUrgencyToSarifLevel(f.urgency),
           message: {
             text: `${f.message} Matched '${f.matchedText}' (sunset ${f.sunsetDate}). ${f.replacement}`,
           },
@@ -154,16 +158,17 @@ export function exceedsFailThreshold(
   if (threshold === "none") {
     return false;
   }
+  const blocking = findings.filter(f => !f.advisory);
   if (threshold === "any") {
-    return findings.length > 0;
+    return blocking.length > 0;
   }
   if (threshold === "expired") {
-    return findings.some((f) => f.urgency === "expired");
+    return blocking.some((f) => f.urgency === "expired");
   }
   if (threshold === "critical") {
-    return findings.some((f) => f.urgency === "expired" || f.urgency === "critical");
+    return blocking.some((f) => f.urgency === "expired" || f.urgency === "critical");
   }
-  return findings.some(
+  return blocking.some(
     (f) => f.urgency === "expired" || f.urgency === "critical" || f.urgency === "soon",
   );
 }

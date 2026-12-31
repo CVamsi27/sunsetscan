@@ -5,6 +5,7 @@ import ts from "typescript";
 import { DEFAULT_RULES } from "./registry/default-rules.ts";
 import type {
   DeprecationRule,
+  ModelContext,
   ScanFinding,
   ScanOptions,
   ScanReport,
@@ -290,7 +291,7 @@ function compileRulePatterns(rules: readonly DeprecationRule[]): Map<string, Reg
 }
 
 /**
- * Scans an in-memory TypeScript or JavaScript source string using the TypeScript AST parser.
+ * Scans an in-memory TypeScript, JavaScript, JSON or JSONC source string using the TypeScript AST parser.
  * Comments are excluded automatically because TypeScript does not emit them as AST nodes.
  */
 export function scanSourceText(
@@ -300,7 +301,7 @@ export function scanSourceText(
 ): ScanFinding[] {
   const asOfDate = toIsoDate(options.asOfDate);
   const rules = resolveRules(options);
-  return scanFile(code, filePath, asOfDate, rules, compileRulePatterns(rules), options.includeJsonc);
+  return scanFile(code, filePath, asOfDate, rules, compileRulePatterns(rules), options);
 }
 
 function isMisplacedHashbang(code: string, errorLine: number): boolean {
@@ -339,13 +340,79 @@ function normalizeJsonc(code: string): string {
   return parts.join("");
 }
 
+function jsonKey(value: ts.Node): string | undefined {
+  const prop = value.parent;
+  return ts.isPropertyAssignment(prop) && ts.isStringLiteral(prop.name) ? prop.name.text : undefined;
+}
+
+function modelField(key: string | undefined): boolean {
+  return !!key && /^(?:default|chat|transcription|speech|tts|embedding|image)?[_-]?model(?:[_-]?(?:name|id))?$/i.test(key);
+}
+
+function markedSelection(item: ts.ObjectLiteralExpression): boolean {
+  return item.properties.some(prop =>
+    ts.isPropertyAssignment(prop) && ts.isStringLiteral(prop.name) &&
+    /^(?:is[_-]?)?(?:selected|default)$/i.test(prop.name.text) &&
+    prop.initializer.kind === ts.SyntaxKind.TrueKeyword
+  );
+}
+
+// Only direct members of a model selector qualify. A nested model reference
+// in the metadata of a choice might itself control a separate request.
+function modelOptions(array: ts.ArrayLiteralExpression): boolean {
+  const key = jsonKey(array);
+  return (key === "options" || key === "choices") && modelField(jsonKey(array.parent.parent));
+}
+
+function repeatsOptionName(node: ts.StringLiteral, array: ts.ArrayLiteralExpression): boolean {
+  if (jsonKey(array) !== "reasoning_models") return false;
+  const metadata = array.parent.parent;
+  if (jsonKey(metadata) !== "metadata") return false;
+  const item = metadata.parent.parent;
+  if (!ts.isObjectLiteralExpression(item) || !ts.isArrayLiteralExpression(item.parent) ||
+      !modelOptions(item.parent) || markedSelection(item)) return false;
+  return item.properties.some(prop =>
+    ts.isPropertyAssignment(prop) && ts.isStringLiteral(prop.name) && prop.name.text === "name" &&
+    ts.isStringLiteral(prop.initializer) && prop.initializer.text === node.text
+  );
+}
+
+// Return a structural hint without emitting arbitrary keys or sibling values.
+// A setting can still belong to a fixture.
+function jsonModelContext(node: ts.Node): ModelContext {
+  for (let parent = node.parent; parent; parent = parent.parent) {
+    if (ts.isPropertyAssignment(parent) && ts.isStringLiteral(parent.name) &&
+        ["observations", "response_metadata", "frames", "recordings"].includes(parent.name.text)) {
+      return "record";
+    }
+  }
+  if (!ts.isStringLiteral(node)) return "unknown";
+  const key = jsonKey(node);
+  if (modelField(key)) return "setting";
+  if ((key === "value" || key === "default") && modelField(jsonKey(node.parent.parent))) return "setting";
+
+  let item: ts.StringLiteral | ts.ObjectLiteralExpression = node;
+  if (key && ["name", "id", "value", "llm_name"].includes(key)) {
+    const object = node.parent.parent;
+    if (ts.isObjectLiteralExpression(object)) item = object;
+  }
+  const array = item.parent;
+  if (!ts.isArrayLiteralExpression(array)) return "unknown";
+  const list = jsonKey(array);
+  if (list === "models" || list === "llm") return "list";
+  if (list === "value" && modelField(jsonKey(array.parent.parent))) return "setting";
+  if (modelOptions(array)) return ts.isObjectLiteralExpression(item) && markedSelection(item) ? "setting" : "option";
+  if (item === node && (list === "enum" || repeatsOptionName(node, array))) return "option";
+  return "unknown";
+}
+
 function scanFile(
   code: string,
   filePath: string,
   asOfDate: string,
   rules: DeprecationRule[],
   compiledPatterns: ReadonlyMap<string, RegExp>,
-  includeJsonc = false,
+  { includeJsonc, advisoryModelOptions }: ScanOptions = {},
 ): ScanFinding[] {
   const ext = path.extname(filePath).toLowerCase();
   const json = ext === ".json" || ext === ".jsonc";
@@ -407,7 +474,10 @@ function scanFile(
     dedupe.add(key);
 
     const { daysUntilSunset, urgency } = computeUrgency(rule.sunsetDate, asOfDate);
+    const modelContext = json && rule.kind === "model_id" ? jsonModelContext(node) : undefined;
     findings.push({
+      ...(modelContext && { modelContext }),
+      ...(advisoryModelOptions && modelContext === "option" && { advisory: true }),
       ruleId: rule.id,
       provider: rule.provider,
       kind: rule.kind,
@@ -677,7 +747,7 @@ export function scanDirectory(rootDir: string, options: ScanOptions = {}): ScanR
   for (const absFile of files) {
     const relPath = stat.isFile() ? path.basename(absFile) : path.relative(resolvedRoot, absFile);
     const code = decodeSource(fs.readFileSync(absFile), relPath);
-    findings.push(...scanFile(code, relPath, asOfDate, rules, compiledPatterns, options.includeJsonc));
+    findings.push(...scanFile(code, relPath, asOfDate, rules, compiledPatterns, options));
   }
 
   return makeReport(resolvedRoot, asOfDate, files.length, rules.length, findings);
@@ -691,10 +761,14 @@ function decodeSource(bytes: Uint8Array, file: string): string {
   }
 }
 
-export function scanStdin(bytes: Uint8Array, options: ScanOptions = {}): ScanReport {
-  const name = "stdin.ts";
+export function scanStdin(bytes: Uint8Array, options: ScanOptions = {}, name = "stdin.ts"): ScanReport {
+  if (/[\\:\x00-\x1f\x7f]/.test(name) ||
+      name.split("/").some((part) => !part || part === "." || part === "..") ||
+      !DEFAULT_EXTENSIONS.has(path.extname(name).toLowerCase())) {
+    throw Error("Expected a relative JS or TS path for --stdin-filename");
+  }
   const code = decodeSource(bytes, name);
-  if (!code.trim() || code.includes("\0")) throw Error("Expected nonempty source in stdin.ts");
+  if (!code.trim() || code.includes("\0")) throw Error("Expected nonempty source in " + name);
   const asOfDate = toIsoDate(options.asOfDate);
   const rules = resolveRules(options);
   const findings = scanFile(code, name, asOfDate, rules, compileRulePatterns(rules));

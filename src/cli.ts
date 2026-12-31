@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { verifySpeechMigration } from "./speech.ts";
 import { compareBaseline, createBaseline } from "./baseline.ts";
 import fs from "node:fs";
 import path from "node:path";
@@ -27,8 +28,10 @@ export interface ParsedCliArgs {
   outputPath?: string;
   updateBaseline: boolean;
   ignorePaths: string[];
+  stdinFilename?: string;
   includeJson: boolean;
   includeJsonc: boolean;
+  advisoryModelOptions: boolean;
   asOfDate: string | undefined;
   listRules: boolean;
   examples: boolean;
@@ -50,6 +53,8 @@ function printUsage(): void {
 
 Usage:
   sunsetscan [dir|file|-] [options]
+  sunsetscan --verify-speech <traces.json|->    Offline speech migration check, JSON output
+                                              Exit 0 verified, 1 blocked, 2 unverified or invalid
   Use - to read one UTF-8 TypeScript or JavaScript file from stdin as stdin.ts.
   sunset-scan [dir] [options]
   node src/cli.ts [dir] [options]
@@ -63,9 +68,11 @@ Options:
   --baseline <file.json>               Report only new and escalated findings
   --include-json                       Include strict JSON configuration files
   --include-jsonc                      Include .json and .jsonc with optional comments
+  --advisory-model-options             Keep JSON model choices in reports without failing CI
   --ignore <path>                      Skip directory or relative path prefix (repeatable)
   --registry <file.json>               Append custom JSON DeprecationRule[] definitions
   --registry-only <file.json>          Use only your reviewed rules (no examples)
+  --stdin-filename <path>              Give piped source a relative JS/TS path for parsing and reports
   --as-of <YYYY-MM-DD>                 Evaluate sunset proximity as of date (default: today)
   --examples                           Include unverified illustrative rules
   --list-rules                         Print enabled rules and sources
@@ -85,8 +92,10 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
   let outputPath: string | undefined;
   let updateBaseline = false;
   const ignorePaths: string[] = [];
+  let stdinFilename: string | undefined;
   let includeJson = false;
   let includeJsonc = false;
+  let advisoryModelOptions = false;
   let asOfDate: string | undefined;
   let listRules = false;
   let examples = false;
@@ -135,6 +144,10 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
         baselinePath = value;
       }
       i = next;
+      continue;
+    }
+    if (arg === "--advisory-model-options") {
+      advisoryModelOptions = true;
       continue;
     }
     if (arg === "--include-jsonc") {
@@ -199,6 +212,12 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
       i = next;
       continue;
     }
+    if (arg === "--stdin-filename" || arg.startsWith("--stdin-filename=")) {
+      if (stdinFilename !== undefined) throw new Error("Choose one --stdin-filename");
+      if (arg.includes("=")) stdinFilename = arg.slice("--stdin-filename=".length);
+      else [stdinFilename, i] = takeValue(arg, i);
+      continue;
+    }
     if (arg === "--as-of") {
       const [val, nextI] = takeValue(arg, i);
       asOfDate = val;
@@ -227,8 +246,10 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
     outputPath,
     updateBaseline,
     ignorePaths,
+    ...(stdinFilename !== undefined && { stdinFilename }),
     includeJson,
     includeJsonc,
+    advisoryModelOptions,
     asOfDate,
     listRules,
     examples,
@@ -238,6 +259,20 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
 }
 
 export function runCli(argv: string[]): number {
+  if (argv.includes("--verify-speech")) {
+    if (argv.length !== 2 || argv[0] !== "--verify-speech" || !argv[1] || argv[1].startsWith("--"))
+      throw new Error("Use --verify-speech <traces.json|-> without scan flags");
+    let traces: unknown;
+    try {
+      const bytes = fs.readFileSync(argv[1] === "-" ? 0 : argv[1]);
+      traces = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    } catch {
+      throw new Error("Cannot read speech traces as UTF-8 JSON");
+    }
+    const report = verifySpeechMigration(traces);
+    console.log(JSON.stringify(report, null, 2));
+    return report.status === "verified" ? 0 : report.status === "blocked" ? 1 : 2;
+  }
   const parsed = parseCliArgs(argv);
   if (parsed.help) {
     printUsage();
@@ -275,19 +310,25 @@ export function runCli(argv: string[]): number {
       }
     return 0;
   }
+  if (parsed.advisoryModelOptions && !parsed.includeJson && !parsed.includeJsonc)
+    throw new Error("--advisory-model-options requires --include-json or --include-jsonc");
   const options = { asOfDate: parsed.asOfDate, rulesOverride: rules };
   if (parsed.targetDir === "-" && (parsed.includeJson || parsed.includeJsonc))
     throw new Error("JSON discovery requires a filesystem target");
   if (parsed.targetDir === "-" && parsed.ignorePaths.length) {
     throw new Error("--ignore only applies to directory scans");
   }
+  if (parsed.stdinFilename !== undefined && parsed.targetDir !== "-") {
+    throw new Error("--stdin-filename requires piped input (-)");
+  }
   const full = parsed.targetDir === "-"
-    ? scanStdin(fs.readFileSync(0), options)
+    ? scanStdin(fs.readFileSync(0), options, parsed.stdinFilename)
     : scanDirectory(parsed.targetDir, {
         ...options,
         ignorePaths: parsed.ignorePaths,
         includeJson: parsed.includeJson,
         includeJsonc: parsed.includeJsonc,
+        advisoryModelOptions: parsed.advisoryModelOptions,
       });
 
   if (!full.filesScanned) throw new Error("No supported source files found");
