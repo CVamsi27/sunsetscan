@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { verifySpeechMigration } from "./speech.ts";
 import { compareBaseline, createBaseline } from "./baseline.ts";
 import fs from "node:fs";
 import path from "node:path";
@@ -48,6 +49,8 @@ function printUsage(): void {
 
 Usage:
   sunsetscan [dir|file|-] [options]
+  sunsetscan --verify-speech <traces.json|->    Offline speech migration check, JSON output
+                                              Exit 0 verified, 1 blocked, 2 unverified or invalid
   Use - to read one UTF-8 TypeScript or JavaScript file from stdin as stdin.ts.
   sunset-scan [dir] [options]
   node src/cli.ts [dir] [options]
@@ -222,6 +225,20 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
 }
 
 export function runCli(argv: string[]): number {
+  if (argv.includes("--verify-speech")) {
+    if (argv.length !== 2 || argv[0] !== "--verify-speech" || !argv[1] || argv[1].startsWith("--"))
+      throw new Error("Use --verify-speech <traces.json|-> without scan flags");
+    let traces: unknown;
+    try {
+      const bytes = fs.readFileSync(argv[1] === "-" ? 0 : argv[1]);
+      traces = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    } catch {
+      throw new Error("Cannot read speech traces as UTF-8 JSON");
+    }
+    const report = verifySpeechMigration(traces);
+    console.log(JSON.stringify(report, null, 2));
+    return report.status === "verified" ? 0 : report.status === "blocked" ? 1 : 2;
+  }
   const parsed = parseCliArgs(argv);
   if (parsed.help) {
     printUsage();
