@@ -76,13 +76,20 @@ export const DEFAULT_RULES: readonly DeprecationRule[] = [
     "o3-mini", "o3-mini-2025-01-31", "o4-mini", "o4-mini-2025-04-16",
   ]),
   models("openai", "2026-12-01", ["gpt-image-1-mini", "gpt-image-1.5", "gpt-image-1.5-2025-12-16"]),
-  models("openai", "2027-01-06", [
-    "tts-1",
-    "tts-1-hd",
-    "gpt-4o-mini-tts",
-    "gpt-4o-mini-tts-2025-03-20",
-    "gpt-4o-mini-tts-2025-12-15",
-  ]),
+  {
+    ...models("openai", "2027-01-06", [
+      "tts-1",
+      "tts-1-hd",
+      "gpt-4o-mini-tts",
+      "gpt-4o-mini-tts-2025-03-20",
+      "gpt-4o-mini-tts-2025-12-15",
+    ]),
+    referenceUrl: "https://developers.openai.com/api/docs/guides/text-to-speech",
+    reviewedOn: "2026-12-29",
+    replacement:
+      "For direct OpenAI calls, migrate /v1/audio/speech to the Realtime API. " +
+      "A model ID change alone will fail. Recheck the voice, audio encoding and stream handling.",
+  },
   models("openai", "2027-01-14", [
     "gpt-4o",
     "gpt-4o-2024-08-06",
