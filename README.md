@@ -99,6 +99,45 @@ For teams already using GitHub Code Scanning, the SARIF workflow takes an option
 
 Follow [the release checklist](RELEASE.md) for deployment, verification and rollback. Run `npm ci --ignore-scripts` and `npm run verify` in a clean checkout.
 
+## Verify an OpenAI speech migration offline
+
+This source revision adds a separate trace check. A source scan can stop finding a retiring ID after a rename while the application still calls the old endpoint. [OpenAI's speech guide](https://developers.openai.com/api/docs/guides/text-to-speech) lists January 6, 2027 for the old models. Its recommended replacement, `gpt-realtime-2.1-mini`, uses Realtime.
+
+From this checkout with Node 24+, try a model-only edit. The command prints a JSON report with `wrong-endpoint` and exits 1.
+
+```sh
+echo '[{"method":"POST","url":"https://api.openai.com/v1/audio/speech","model":"gpt-realtime-2.1-mini"}]' \
+  | node src/cli.ts --verify-speech -
+```
+
+The next fixture uses one response with two synthetic PCM16 samples. It exits 0. Change `completed` to `cancelled` and the check flags a partial output.
+
+```sh
+node src/cli.ts --verify-speech - <<'JSON'
+[{
+  "url": "wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1-mini",
+  "publishedPcmBytes": 4,
+  "events": [
+    {"type":"response.output_audio.delta","response_id":"r","delta":"AAECAw=="},
+    {"type":"response.done","response":{"id":"r","status":"completed",
+      "audio":{"output":{"format":{"type":"audio/pcm","rate":24000}}}}}
+  ]
+}]
+JSON
+```
+
+For CI, pass `--verify-speech traces.json` by itself or call `verifySpeechMigration(traces)` from the package. Results follow the input array order. A blocker takes precedence over incomplete evidence.
+
+| Exit | Status | Meaning |
+| --- | --- | --- |
+| 0 | `verified` | Every supplied response completed on the expected WebSocket route with nonempty, aligned 24 kHz PCM16 data. |
+| 1 | `blocked` | A retiring route, incompatible replacement, failed response, invalid audio or byte-count mismatch was detected. |
+| 2 | `unverified` | Evidence was missing, mixed or outside this direct OpenAI profile. Invalid input also exits 2 with a generic error. |
+
+Capture only small synthetic fixtures in a local test double. For HTTP, copy the method, URL and body model. For Realtime, use one array entry per response with the WebSocket URL and ordered server events. Include the audio deltas and final `response.done`, with the output format on `response.created` or `response.done`. Retain matching response IDs and any item, part and event IDs. Include errors and cancellation signals. Omit unrelated connection traffic, headers, prompts, transcripts and credentials. Unknown event types leave the result unverified.
+
+If the app writes a file, supply `publishedPcmBytes` to check the number of **newly committed** PCM bytes. Exclude container headers. Use zero when a failure preserves an older file. Omit the field for a streaming consumer whose final output you cannot observe. A byte count alone cannot establish audio quality or content. The check reads the supplied JSON in memory, sends no network requests and never echoes raw traces. Check the actual player's behavior, voice, cancellation handling and spoken words separately.
+
 ## Run locally
 
 ```sh

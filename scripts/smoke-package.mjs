@@ -30,6 +30,7 @@ try {
     "registry/examples",
     "registry/validate",
     "scanner",
+    "speech",
     "types",
   ];
   const expected = [
@@ -69,7 +70,25 @@ try {
   run(bin, ["client.ts", "--baseline", "baseline.json"]);
   run(bin, ["client.ts", "--update-baseline", "baseline.json"]);
   run(bin, ["absent.ts"], 2);
-  writeFileSync(join(dir, "consumer.mts"), source);
+  const verify = ["--verify-speech", "-"];
+  const trace = {
+    url: "wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1-mini",
+    events: [
+      { type: "response.output_audio.delta", response_id: "r", delta: "AAA=" },
+      { type: "response.done", response: { id: "r", status: "completed",
+        audio: { output: { format: { type: "audio/pcm", rate: 24000 } } } } },
+    ],
+  };
+  assert.equal(JSON.parse(run(bin, verify, 0, dir, JSON.stringify([trace]))).status, "verified");
+  run(aliasBin, verify, 1, dir, JSON.stringify([{
+    url: "https://api.openai.com/v1/audio/speech", method: "POST", model: "gpt-realtime-2.1-mini",
+  }]));
+  run(bin, verify, 2, dir, "[]");
+  writeFileSync(join(dir, "consumer.mts"), source + `
+    import { verifySpeechMigration, type SpeechReport } from "@veillelabs/sunsetscan";
+    const report: SpeechReport = verifySpeechMigration([]);
+    if (report.status !== "unverified") throw Error("missing evidence accepted");
+  `);
   run(process.execPath, [
     resolve("node_modules/typescript/bin/tsc"),
     "--strict",
