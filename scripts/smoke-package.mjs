@@ -1,7 +1,7 @@
 import { verifyReview } from "./smoke-review.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -53,7 +53,24 @@ try {
   const aliasBin = join(dir, "node_modules/.bin/sunsetscan");
   assert.equal(run(aliasBin, ["--version"]).trim(), "sunsetscan " + artifact.version);
   const readme = readFileSync(join(dir, "node_modules/@veillelabs/sunsetscan/README.md"), "utf8");
-  assert.equal(readme.match(/^npx .+$/m)?.[0], "npx @veillelabs/sunsetscan --list-rules");
+  const quick = `npx --yes --ignore-scripts @veillelabs/sunsetscan@${artifact.version} ./src --fail-on none`;
+  assert.equal(readme.match(/^npx .+$/m)?.[0], quick);
+  const task = "sunsetscan ./src --fail-on none";
+  assert.ok(readme.includes(`"check:sunsets": "${task}"`));
+  const project = join(dir, "package.json");
+  writeFileSync(project, JSON.stringify({
+    ...JSON.parse(readFileSync(project, "utf8")),
+    scripts: { "check:sunsets": task },
+  }));
+  const src = join(dir, "src");
+  mkdirSync(src);
+  const file = join(src, "model.ts");
+  writeFileSync(file, 'const model = "gpt-4-0314";');
+  assert.match(run(aliasBin, ["./src", "--fail-on", "none"]), /model.ts:1:/);
+  assert.match(run("npm", ["run", "check:sunsets"]), /model.ts:1:/);
+  writeFileSync(file, 'const model = process.env.MODEL;');
+  assert.match(run("npm", ["run", "check:sunsets"]), /0 finding/);
+  rmSync(src, { recursive: true });
   assert.match(run(aliasBin, ["--list-rules"]), /openai-models-/);
   const piped = run(aliasBin, ["-", "--as-of", "2026-12-17", "--fail-on", "critical"], 1, dir,
     'const model = "gpt-4-0314";\n');

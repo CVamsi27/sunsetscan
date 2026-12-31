@@ -6,23 +6,33 @@
 ![Node >=20](https://img.shields.io/badge/node-%3E%3D20-brightgreen)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 
-MIT-licensed TypeScript/JavaScript AST CLI that scans application source code (not just `package.json`) for pinned third-party API versions, retired LLM model IDs, deprecated endpoints, and unsafe SDK parameters before sunset day.
-
-## Try it without a checkout
-
-With Node 20 or newer, list the built-in rules, retirement dates and provider links from any directory.
-
-```sh
-npx @veillelabs/sunsetscan --list-rules
-```
+Find model IDs, API versions, endpoints and SDK options that may need migration. SunsetScan checks JavaScript and TypeScript locally against a dated set of rules. JSON scanning is opt-in.
 
 ## Check your own code
 
-Run this from a trusted JS or TS project. Replace `./src` with any supported source file or directory. Findings are advisory with `--fail-on none`. Invalid input still exits 2.
+From a trusted project with Node 20 or newer, replace `./src` with one file or directory you care about. This downloads the CLI through npm. It needs no config, project install or model API key.
 
 ```sh
-npx --yes @veillelabs/sunsetscan@0.5.0 ./src --fail-on none
+npx --yes --ignore-scripts @veillelabs/sunsetscan@0.5.0 ./src --fail-on none
 ```
+
+Read the file, line and provider link for each match. With `--fail-on none`, even a match exits 0. Exit 2 means the scan was incomplete or invalid. If no files were scanned, check the path and file types. Use `--list-rules` in place of the path and flags to see what is covered. Verify the provider, deployment and replacement separately. A clean scan cannot establish runtime compatibility.
+
+## Run again on the next model or API change
+
+In an npm project, install once and add this entry to the existing `scripts` object in `package.json`. Use the same path you scanned above.
+
+```sh
+npm install --save-dev --save-exact --ignore-scripts @veillelabs/sunsetscan@0.5.0
+```
+
+```json
+"check:sunsets": "sunsetscan ./src --fail-on none"
+```
+
+Run `npm run check:sunsets` on the next change. To review only new or more urgent matches, [save a baseline](#adopt-incrementally-in-ci) on the reviewed revision first.
+
+If you came from an issue, a reply there with the version, change and what the scan caught or missed helps us improve the rules. Omit private paths, source and logs.
 
 **See a real migration.** [Replay the Supabase Ask AI change](examples/model-migration.md) against the pinned public revisions. Four matches across three files disappeared when one file changed and two were deleted. The replay uses the published CLI and makes no model API calls.
 
@@ -215,16 +225,16 @@ Requires **Node >=20** for the installed `@veillelabs/sunsetscan` CLI and librar
 
 ```sh
 # Create a new baseline file once, on a reviewed revision
-node src/cli.ts ./src --registry-only team-rules.json --write-baseline sunset.json
+npx --yes --ignore-scripts @veillelabs/sunsetscan@0.5.0 ./src --write-baseline sunset.json
 
 # Compare on each change and on a schedule
-node src/cli.ts ./src --registry-only team-rules.json --baseline sunset.json --fail-on critical
-node src/cli.ts ./src --registry-only team-rules.json --baseline sunset.json --format sarif --fail-on none > results.sarif
+npx --yes --ignore-scripts @veillelabs/sunsetscan@0.5.0 ./src --baseline sunset.json --fail-on critical
+npx --yes --ignore-scripts @veillelabs/sunsetscan@0.5.0 ./src --baseline sunset.json --format sarif --fail-on none > results.sarif
 # Refresh an existing baseline atomically after reviewed cleanup
-node src/cli.ts ./src --registry-only team-rules.json --update-baseline sunset.json
+npx --yes --ignore-scripts @veillelabs/sunsetscan@0.5.0 ./src --update-baseline sunset.json
 ```
 
-Example `team-rules.json` for an internal migration
+For an internal migration, you can add `--registry-only team-rules.json` to **each** command above before creating a baseline. For example, save this as `team-rules.json`
 
 ```json
 [
