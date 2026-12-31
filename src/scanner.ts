@@ -300,7 +300,7 @@ export function scanSourceText(
 ): ScanFinding[] {
   const asOfDate = toIsoDate(options.asOfDate);
   const rules = resolveRules(options);
-  return scanFile(code, filePath, asOfDate, rules, compileRulePatterns(rules));
+  return scanFile(code, filePath, asOfDate, rules, compileRulePatterns(rules), options.includeJsonc);
 }
 
 function isMisplacedHashbang(code: string, errorLine: number): boolean {
@@ -310,14 +310,57 @@ function isMisplacedHashbang(code: string, errorLine: number): boolean {
   return typeof target === "string" && target.startsWith("#!");
 }
 
+// Normalize a copy only for validation. Scan the original text for locations.
+// Tokenizing keeps URLs, commas and comment delimiters inside strings intact.
+function normalizeJsonc(code: string): string {
+  const { SyntaxKind: kind } = ts;
+  const scanner = ts.createScanner(ts.ScriptTarget.Latest, false, ts.LanguageVariant.Standard, code);
+  const parts: string[] = [];
+  let previous: ts.SyntaxKind = kind.Unknown;
+  let comma = -1;
+  for (let token = scanner.scan(); token !== kind.EndOfFileToken; token = scanner.scan()) {
+    if (token === kind.SingleLineCommentTrivia || token === kind.MultiLineCommentTrivia) {
+      if (scanner.isUnterminated()) throw Error("Unterminated comment");
+      // A space prevents two number fragments from becoming one valid literal.
+      parts.push(" ");
+      continue;
+    }
+    if (token !== kind.WhitespaceTrivia && token !== kind.NewLineTrivia) {
+      if (comma >= 0 && (token === kind.CloseBracketToken || token === kind.CloseBraceToken)) {
+        parts[comma] = "";
+      }
+      // Reject empty slots such as [,] and {,}. JSON.parse checks all other syntax.
+      comma = token === kind.CommaToken && previous !== kind.OpenBracketToken &&
+        previous !== kind.OpenBraceToken ? parts.length : -1;
+      previous = token;
+    }
+    parts.push(scanner.getTokenText());
+  }
+  return parts.join("");
+}
+
 function scanFile(
   code: string,
   filePath: string,
   asOfDate: string,
   rules: DeprecationRule[],
   compiledPatterns: ReadonlyMap<string, RegExp>,
+  includeJsonc = false,
 ): ScanFinding[] {
-  const sourceFile = ts.createSourceFile(filePath, code, ts.ScriptTarget.Latest, true);
+  const ext = path.extname(filePath).toLowerCase();
+  const json = ext === ".json" || ext === ".jsonc";
+  if (json) {
+    // The TypeScript parser also accepts comments and trailing commas.
+    // Do not forward JSON.parse errors, which may contain source fragments.
+    try {
+      JSON.parse(includeJsonc ? normalizeJsonc(code) : code);
+    } catch {
+      throw Error("Cannot parse " + filePath);
+    }
+  }
+  const sourceFile = ts.createSourceFile(
+    filePath, code, ts.ScriptTarget.Latest, true, json ? ts.ScriptKind.JSON : undefined,
+  );
 
   // TypeScript returns a recovery tree even for truncated or invalid input.
   // Require diagnostics to be available before reporting a successful scan.
@@ -468,6 +511,12 @@ function scanFile(
       }
     }
 
+    if (json && ts.isPropertyAssignment(node)) {
+      // A model catalog key can name a disabled route. Scan values only.
+      visit(node.initializer);
+      return;
+    }
+
     if (ts.isCallExpression(node)) {
       const chain = getPropertyChain(node.expression);
       if (chain) {
@@ -609,7 +658,9 @@ export function scanDirectory(rootDir: string, options: ScanOptions = {}): ScanR
   const ignorePaths = normalizeIgnorePaths(options.ignorePaths);
   const extensions = options.extensions
     ? new Set(options.extensions.map((ext) => (ext.startsWith(".") ? ext : `.${ext}`)))
-    : DEFAULT_EXTENSIONS;
+    : new Set(DEFAULT_EXTENSIONS);
+  if (options.includeJson || options.includeJsonc) extensions.add(".json");
+  if (options.includeJsonc) extensions.add(".jsonc");
 
   const files: string[] = [];
   const stat = fs.statSync(resolvedRoot);
@@ -626,7 +677,7 @@ export function scanDirectory(rootDir: string, options: ScanOptions = {}): ScanR
   for (const absFile of files) {
     const relPath = stat.isFile() ? path.basename(absFile) : path.relative(resolvedRoot, absFile);
     const code = decodeSource(fs.readFileSync(absFile), relPath);
-    findings.push(...scanFile(code, relPath, asOfDate, rules, compiledPatterns));
+    findings.push(...scanFile(code, relPath, asOfDate, rules, compiledPatterns, options.includeJsonc));
   }
 
   return makeReport(resolvedRoot, asOfDate, files.length, rules.length, findings);
